@@ -1,0 +1,217 @@
+export const MINUTES_STEP = 30
+export const DEFAULT_DAILY_CAPACITY_MINUTES = 480 // 8h
+export const DEFAULT_WORKDAYS: number[] = [1, 2, 3, 4, 5] // 周一至周五
+
+export const PROJECT_STATUS_OPTIONS = [
+  '等待启动',
+  '插画绘制中',
+  '建模中',
+  '模型R1送审中',
+  '模型R2修改中',
+  '模型已完成',
+  '已发红蜡',
+  '色板R1送审中',
+  'IP签约中',
+  '暂停'
+] as const
+
+export const PROJECT_GRADE_OPTIONS = ['SS', 'S', 'A', 'B', 'C'] as const
+
+export interface ProjectImage {
+  id: string
+  filename: string // single-segment filename in userData/attachments/
+  originalName: string
+  caption: string
+  createdAt: string
+}
+
+export interface ProjectMilestone {
+  id: string
+  label: string
+  date: string // YYYY-MM-DD
+}
+
+export const SKU_HOURS_PRESETS = [
+  { label: '雕像化/手办', hours: 40 },
+  { label: '长型体/搪胶毛绒', hours: 32 },
+  { label: '可爱捏/Q版', hours: 24 },
+  { label: '萌粒/小配件', hours: 16 }
+] as const
+
+export const STAGE_NOTE_PRESETS = [
+  '模型R1反馈修改',
+  '模型R2反馈修改',
+  '一稿建模',
+  '拆件精修',
+  '红蜡前核查'
+] as const
+
+export interface Person {
+  id: string
+  name: string
+  dailyCapacityMinutes: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Project {
+  id: string
+  name: string
+  ownerId: string
+  plannedMinutes: number // 0 means 待定 (unscheduled backlog)
+  startDate: string // YYYY-MM-DD or ''
+  endDate: string // YYYY-MM-DD or ''
+  color: string
+  notes: string
+  // Studio metadata fields (all optional, default '')
+  code: string
+  status: string
+  grade: string
+  ip: string
+  sku: string
+  skuCount: number // e.g. 9 for "8+1", 0 if unset
+  hoursPerSku: number // e.g. 40, 0 if unset
+  deadlineDate: string // YYYY-MM-DD or '' (hard target deadline)
+  milestones: ProjectMilestone[]
+  projectType: string
+  priority: string
+  launchMonth: string
+  redWaxDate: string
+  cargoDate: string
+  illustrator: string
+  projectManager: string
+  licensor: string
+  images: ProjectImage[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Allocation {
+  id: string
+  projectId: string
+  personId: string
+  date: string // YYYY-MM-DD
+  minutes: number // integer > 0, multiple of 30
+  note?: string // optional stage note on timeline bar, e.g. "模型R1反馈修改"
+}
+
+export interface AppSettings {
+  showOverload: boolean
+  workdays: number[] // ISO weekdays 1..7
+  defaultDailyCapacityMinutes: number
+}
+
+export interface WorkspaceSnapshot {
+  people: Person[]
+  projects: Project[]
+  allocations: Allocation[]
+  settings: AppSettings
+  meta: {
+    dbPath: string
+    attachmentsDir: string
+    appVersion: string
+    today: string
+  }
+}
+
+export interface DraftAllocation {
+  personId?: string // defaults to project.ownerId when omitted
+  date: string // YYYY-MM-DD
+  minutes: number // integer >= 0, multiple of 30
+  note?: string
+}
+
+export interface SaveProjectPayload {
+  id?: string
+  name: string
+  ownerId: string
+  plannedMinutes: number
+  startDate: string
+  endDate: string
+  color: string
+  notes: string
+  code?: string
+  status?: string
+  grade?: string
+  ip?: string
+  sku?: string
+  skuCount?: number
+  hoursPerSku?: number
+  deadlineDate?: string
+  milestones?: ProjectMilestone[]
+  projectType?: string
+  priority?: string
+  launchMonth?: string
+  redWaxDate?: string
+  cargoDate?: string
+  illustrator?: string
+  projectManager?: string
+  licensor?: string
+  images?: ProjectImage[]
+  allocations: DraftAllocation[]
+}
+
+export interface SavePersonPayload {
+  id?: string
+  name: string
+  dailyCapacityMinutes: number
+}
+
+export interface IpcResult<T = void> {
+  ok: boolean
+  data?: T
+  error?: string
+  code?: string
+}
+
+export type DayCellStatus = 'idle' | 'rest' | 'normal' | 'overload' | 'non_workday_conflict'
+
+export interface PersonDayAllocationItem {
+  allocationId: string
+  projectId: string
+  projectName: string
+  projectColor: string
+  minutes: number
+}
+
+export interface PersonDaySummary {
+  personId: string
+  date: string
+  isWorkday: boolean
+  capacityMinutes: number
+  totalMinutes: number
+  overMinutes: number
+  status: DayCellStatus
+  items: PersonDayAllocationItem[]
+}
+
+export interface DayConflictDetail {
+  personId: string
+  date: string
+  isWorkday: boolean
+  capacityMinutes: number
+  otherProjectsMinutes: number
+  thisProjectMinutes: number
+  totalMinutes: number
+  overMinutes: number
+  kind: 'overload' | 'non_workday_conflict'
+}
+
+export interface ProjectValidationResult {
+  valid: boolean
+  blockingErrors: string[]
+  outOfRangeDates: string[]
+  scheduledMinutes: number
+  unscheduledMinutes: number
+  conflicts: DayConflictDetail[]
+  ownerChanged: boolean
+  previousOwnerId?: string
+}
+
+export interface GeneratedScheduleResult {
+  allocations: DraftAllocation[]
+  scheduledMinutes: number
+  unscheduledMinutes: number
+  insufficientCapacity: boolean
+  workdayCount: number
+}

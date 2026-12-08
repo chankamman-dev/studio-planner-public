@@ -1,0 +1,35 @@
+{
+  "name": "studio-planner",
+  "version": "0.5.0",
+  "description": "Studio Planner —— 面向手办与盲盒模型设计团队的离线排期工具",
+  "author": "Studio Planner",
+  "private": true,
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:win": "electron-vite build && electron-builder --win --x64",
+    "build:unpack": "electron-vite build && electron-builder --win --x64 --dir"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11",
+    "lucide-react": "^1.88.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

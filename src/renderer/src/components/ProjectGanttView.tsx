@@ -1,0 +1,465 @@
+import React, { useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Flag, Users } from 'lucide-react'
+import {
+  addDays,
+  formatShortMonthDay,
+  getIsoWeekday,
+  getWeekStartMonday,
+  getWeekdayLabel,
+  isWorkday
+} from '@shared/dateUtils'
+import { formatHoursWithUnit } from '@shared/scheduler'
+import { buildTimelineDates, diffDays } from '@shared/timeline'
+import { Allocation, AppSettings, Person, Project, PROJECT_STATUS_OPTIONS } from '@shared/types'
+import { getGradeTone, getStatusTone, getThumbnailUrl, hexToRgba } from '../utils/projectMeta'
+
+interface ProjectGanttViewProps {
+  people: Person[]
+  projects: Project[]
+  allocations: Allocation[]
+  settings: AppSettings
+  today: string
+  onOpenProject: (project: Project) => void
+}
+
+const TOTAL_DAYS = 120
+
+export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
+  people,
+  projects,
+  allocations,
+  settings,
+  today,
+  onOpenProject
+}) => {
+  const [timelineStart, setTimelineStart] = useState<string>(() =>
+    addDays(getWeekStartMonday(today), -14)
+  )
+  const [dayWidth, setDayWidth] = useState<number>(30)
+  const [onlyScheduled, setOnlyScheduled] = useState<boolean>(true)
+  const [statusFilter, setStatusFilter] = useState<string>('')
+  const [keyword, setKeyword] = useState<string>('')
+  const scrollerRef = useRef<HTMLDivElement | null>(null)
+
+  const dates = useMemo(() => buildTimelineDates(timelineStart, TOTAL_DAYS), [timelineStart])
+  const totalTrackWidth = dates.length * dayWidth
+
+  const { workdayFlags, nonWorkdayBands } = useMemo(() => {
+    const flags: boolean[] = []
+    const bands: Array<{ startIdx: number; span: number }> = []
+    for (let i = 0; i < dates.length; i++) {
+      const wd = isWorkday(dates[i], settings.workdays)
+      flags.push(wd)
+      if (!wd) {
+        const last = bands[bands.length - 1]
+        if (last && last.startIdx + last.span === i) last.span += 1
+        else bands.push({ startIdx: i, span: 1 })
+      }
+    }
+    return { workdayFlags: flags, nonWorkdayBands: bands }
+  }, [dates, settings.workdays])
+
+  const monthSpans = useMemo(() => {
+    const spans: Array<{ key: string; label: string; count: number }> = []
+    for (const d of dates) {
+      const ym = d.slice(0, 7)
+      const [y, m] = ym.split('-')
+      const last = spans[spans.length - 1]
+      if (last && last.key === ym) last.count += 1
+      else spans.push({ key: ym, label: `${y}年${Number(m)}月`, count: 1 })
+    }
+    return spans
+  }, [dates])
+
+  const todayIndex = useMemo(() => {
+    const idx = diffDays(timelineStart, today)
+    return idx >= 0 && idx < dates.length ? idx : -1
+  }, [timelineStart, today, dates.length])
+
+  const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people])
+
+  const allocsByProject = useMemo(() => {
+    const map = new Map<string, Allocation[]>()
+    for (const a of allocations) {
+      if (a.minutes <= 0) continue
+      const list = map.get(a.projectId) ?? []
+      list.push(a)
+      map.set(a.projectId, list)
+    }
+    return map
+  }, [allocations])
+
+  const rows = useMemo(() => {
+    const kw = keyword.trim().toLowerCase()
+    return projects
+      .map((proj) => {
+        const list = allocsByProject.get(proj.id) ?? []
+        const scheduledMins = list.reduce((s, a) => s + a.minutes, 0)
+        const byPerson = new Map<string, { start: string; end: string; mins: number }>()
+        for (const a of list) {
+          const cur = byPerson.get(a.personId)
+          if (!cur) {
+            byPerson.set(a.personId, { start: a.date, end: a.date, mins: a.minutes })
+          } else {
+            if (a.date < cur.start) cur.start = a.date
+            if (a.date > cur.end) cur.end = a.date
+            cur.mins += a.minutes
+          }
+        }
+        const memberSpans = Array.from(byPerson.entries()).map(([pid, info]) => ({
+          personId: pid,
+          name: peopleById.get(pid)?.name ?? '未知',
+          ...info
+        }))
+        const sortedDates = list.map((a) => a.date).sort()
+        const spanStart = proj.startDate || sortedDates[0] || ''
+        const spanEnd = proj.endDate || sortedDates[sortedDates.length - 1] || ''
+        return { proj, scheduledMins, memberSpans, spanStart, spanEnd }
+      })
+      .filter((r) => {
+        if (onlyScheduled && r.scheduledMins === 0 && !r.proj.deadlineDate) return false
+        if (statusFilter && r.proj.status !== statusFilter) return false
+        if (kw) {
+          const hay = `${r.proj.name} ${r.proj.ip} ${r.proj.code} ${r.proj.status}`.toLowerCase()
+          if (!hay.includes(kw)) return false
+        }
+        return true
+      })
+  }, [projects, allocsByProject, peopleById, onlyScheduled, statusFilter, keyword])
+
+  const trackGridStyle = useMemo<React.CSSProperties>(
+    () => ({
+      width: totalTrackWidth,
+      backgroundImage: `linear-gradient(to right, #eef2f6 1px, transparent 1px)`,
+      backgroundSize: `${dayWidth}px 100%`
+    }),
+    [totalTrackWidth, dayWidth]
+  )
+
+  return (
+    <>
+      <div className="toolbar">
+        <div className="toolbar-group">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setTimelineStart((s) => addDays(s, -21))}
+          >
+            <ChevronLeft size={14} />
+            更早
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              const s = addDays(getWeekStartMonday(today), -14)
+              setTimelineStart(s)
+              requestAnimationFrame(() => {
+                if (scrollerRef.current) scrollerRef.current.scrollLeft = Math.max(0, 12 * dayWidth)
+              })
+            }}
+          >
+            今天
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setTimelineStart((s) => addDays(s, 21))}
+          >
+            更晚
+            <ChevronRight size={14} />
+          </button>
+
+          <div className="segmented">
+            {[
+              { label: '双周', w: 54 },
+              { label: '月', w: 30 },
+              { label: '季度', w: 18 }
+            ].map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                className={`segmented-btn ${dayWidth === p.w ? 'active' : ''}`}
+                onClick={() => setDayWidth(p.w)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="toolbar-group">
+          <input
+            type="text"
+            className="input input-sm"
+            style={{ width: 180 }}
+            placeholder="搜项目 / IP / 编码..."
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+          />
+          <select
+            className="select select-sm"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">全部进度</option>
+            {PROJECT_STATUS_OPTIONS.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+          <label
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, cursor: 'pointer' }}
+          >
+            <input
+              type="checkbox"
+              checked={onlyScheduled}
+              onChange={(e) => setOnlyScheduled(e.target.checked)}
+            />
+            仅看已排期/有截止日
+          </label>
+        </div>
+      </div>
+
+      <div className="timeline-card" ref={scrollerRef}>
+        {rows.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-state-title">当前筛选下暂无已排期项目</div>
+            <p className="empty-state-desc">
+              取消勾选「仅看已排期」可查看全部项目，或在「人员时间轴」中拖入项目开始排期。
+            </p>
+          </div>
+        ) : (
+          <div className="timeline-inner" style={{ width: 268 + totalTrackWidth }}>
+            <div className="tl-header">
+              <div className="tl-corner" style={{ width: 268 }}>
+                <div className="tl-corner-title">项目总览甘特（{rows.length} 个项目）</div>
+                <div className="tl-corner-sub">按项目查看跨月工期、协作成员与关键节点</div>
+              </div>
+              <div className="tl-header-dates" style={{ width: totalTrackWidth }}>
+                <div className="tl-months-row">
+                  {monthSpans.map((m) => (
+                    <div
+                      key={m.key}
+                      className="tl-month-cell"
+                      style={{ width: m.count * dayWidth }}
+                    >
+                      {m.label}
+                    </div>
+                  ))}
+                </div>
+                <div className="tl-days-row">
+                  {dates.map((date, i) => {
+                    const isToday = i === todayIndex
+                    const wd = workdayFlags[i]
+                    const isMonday = getIsoWeekday(date) === 1
+                    return (
+                      <div
+                        key={date}
+                        className={`tl-day-header tabular ${isToday ? 'today' : ''} ${!wd ? 'nonworkday' : ''}`}
+                        style={{
+                          width: dayWidth,
+                          borderLeft: isMonday ? '1px solid #cbd5e1' : undefined
+                        }}
+                      >
+                        <span className="tl-day-num">{Number(date.slice(8, 10))}</span>
+                        {dayWidth >= 26 && (
+                          <span className="tl-day-wk">{getWeekdayLabel(date).slice(1)}</span>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {rows.map(({ proj, scheduledMins, memberSpans, spanStart, spanEnd }) => {
+              const cover = proj.images[0]
+              const statusTone = getStatusTone(proj.status)
+              const gradeTone = getGradeTone(proj.grade)
+              const gapMins = Math.max(0, proj.plannedMinutes - scheduledMins)
+              const rowH = Math.max(66, 32 + memberSpans.length * 22)
+
+              const spanStartIdx = spanStart ? diffDays(timelineStart, spanStart) : -1
+              const spanEndIdx = spanEnd ? diffDays(timelineStart, spanEnd) : -1
+              const hasVisibleBar =
+                spanStart && spanEnd && spanEndIdx >= 0 && spanStartIdx < dates.length
+
+              const deadlineIdx = proj.deadlineDate
+                ? diffDays(timelineStart, proj.deadlineDate)
+                : -1
+
+              return (
+                <div
+                  key={proj.id}
+                  className="tl-row"
+                  style={{ minHeight: rowH, cursor: 'pointer' }}
+                  onClick={() => onOpenProject(proj)}
+                >
+                  <div className="tl-person-col" style={{ width: 268, alignItems: 'center' }}>
+                    {cover ? (
+                      <img
+                        src={getThumbnailUrl(cover.filename)}
+                        alt=""
+                        className="pool-card-thumb"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : (
+                      <span
+                        className="color-dot"
+                        style={{ background: proj.color, width: 10, height: 34, borderRadius: 4 }}
+                      />
+                    )}
+                    <div className="person-col-info">
+                      <div className="person-cell-name" title={proj.name}>
+                        {proj.name}
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
+                        {proj.grade && (
+                          <span
+                            className="pill pill-sm"
+                            style={{
+                              background: gradeTone.bg,
+                              color: gradeTone.color,
+                              borderColor: gradeTone.border
+                            }}
+                          >
+                            {proj.grade}
+                          </span>
+                        )}
+                        {proj.status && (
+                          <span
+                            className="pill pill-sm"
+                            style={{
+                              background: statusTone.bg,
+                              color: statusTone.color,
+                              borderColor: statusTone.border
+                            }}
+                          >
+                            {proj.status}
+                          </span>
+                        )}
+                        <span className="pill pill-sm pill-muted tabular">
+                          {formatHoursWithUnit(scheduledMins)}
+                          {proj.plannedMinutes > 0
+                            ? `/${formatHoursWithUnit(proj.plannedMinutes)}`
+                            : ''}
+                        </span>
+                        {gapMins > 0 && (
+                          <span className="pill pill-sm pill-warn tabular">
+                            缺{formatHoursWithUnit(gapMins)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="tl-track" style={{ ...trackGridStyle, minHeight: rowH }}>
+                    {nonWorkdayBands.map((b) => (
+                      <div
+                        key={b.startIdx}
+                        className="tl-weekend-band"
+                        style={{ left: b.startIdx * dayWidth, width: b.span * dayWidth }}
+                      />
+                    ))}
+                    {todayIndex >= 0 && (
+                      <div
+                        className="tl-today-line"
+                        style={{ left: todayIndex * dayWidth + Math.floor(dayWidth / 2) }}
+                      />
+                    )}
+
+                    {/* Overall project span bar */}
+                    {hasVisibleBar && (() => {
+                      const cs = Math.max(0, spanStartIdx)
+                      const ce = Math.min(dates.length - 1, spanEndIdx)
+                      const left = cs * dayWidth + 2
+                      const width = Math.max(24, (ce - cs + 1) * dayWidth - 4)
+                      return (
+                        <div
+                          className="pg-main-bar"
+                          style={{
+                            left,
+                            width,
+                            top: 8,
+                            borderLeftColor: proj.color,
+                            background: hexToRgba(proj.color, 0.16)
+                          }}
+                        >
+                          <span className="tabular" style={{ fontWeight: 700, fontSize: 11 }}>
+                            {formatShortMonthDay(spanStart)} ~ {formatShortMonthDay(spanEnd)}
+                          </span>
+                          {memberSpans.length > 0 && (
+                            <span style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <Users size={11} />
+                              {memberSpans.map((m) => `${m.name} ${formatHoursWithUnit(m.mins)}`).join(' · ')}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })()}
+
+                    {/* Individual member sub-bars */}
+                    {memberSpans.map((ms, idx) => {
+                      const sIdx = diffDays(timelineStart, ms.start)
+                      const eIdx = diffDays(timelineStart, ms.end)
+                      if (eIdx < 0 || sIdx >= dates.length) return null
+                      const cs = Math.max(0, sIdx)
+                      const ce = Math.min(dates.length - 1, eIdx)
+                      return (
+                        <div
+                          key={ms.personId}
+                          className="pg-sub-bar tabular"
+                          style={{
+                            left: cs * dayWidth + 2,
+                            width: Math.max(20, (ce - cs + 1) * dayWidth - 4),
+                            top: 34 + idx * 20,
+                            background: hexToRgba(proj.color, 0.28)
+                          }}
+                        >
+                          {ms.name} · {formatHoursWithUnit(ms.mins)}
+                        </div>
+                      )
+                    })}
+
+                    {/* Red Deadline Marker Line */}
+                    {deadlineIdx >= 0 && deadlineIdx < dates.length && (
+                      <div
+                        className="pg-deadline-pin"
+                        style={{ left: (deadlineIdx + 1) * dayWidth - 2 }}
+                        title={`项目截止日：${proj.deadlineDate}`}
+                      >
+                        <span className="pg-deadline-tag">
+                          截 {formatShortMonthDay(proj.deadlineDate)}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Milestone Diamond Pins */}
+                    {(proj.milestones ?? []).map((ms) => {
+                      const mIdx = diffDays(timelineStart, ms.date)
+                      if (mIdx < 0 || mIdx >= dates.length) return null
+                      return (
+                        <div
+                          key={ms.id}
+                          className="pg-milestone-pin"
+                          style={{ left: mIdx * dayWidth + Math.floor(dayWidth / 2) }}
+                          title={`关键节点：${ms.label} (${ms.date})`}
+                        >
+                          <Flag size={10} />
+                          <span>{ms.label}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </>
+  )
+}

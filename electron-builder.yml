@@ -1,0 +1,45 @@
+appId: com.studioplanner.desktop
+productName: Studio Planner
+copyright: Copyright © 2026 Studio Planner
+directories:
+  buildResources: build
+  output: release
+files:
+  - "!**/.vscode/*"
+  - "!src/*"
+  - "!electron.vite.config.*"
+  - "!tsconfig*.json"
+  - "!vitest.config.*"
+  - "!scripts/*"
+  - "!README.md"
+  - "out/**/*"
+  - "package.json"
+  - "build/icon.png"
+  - "build/icon.ico"
+asar: true
+publish:
+  provider: github
+  owner: chankamman-dev
+  repo: studio-planner-public
+win:
+  executableName: Studio Planner
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: "Studio-Planner-Setup-${version}-x64.${ext}"
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Studio Planner
+  uninstallDisplayName: Studio Planner
+  deleteAppDataOnUninstall: false
+  unicode: true
+  language: "2052"
+  installerLanguages:
+    - zh_CN
+    - en_US
