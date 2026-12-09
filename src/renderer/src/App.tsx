@@ -26,6 +26,7 @@ import { ProjectGanttView } from './components/ProjectGanttView'
 import { ProjectListView } from './components/ProjectListView'
 import { SettingsModal } from './components/SettingsModal'
 import { TimelineView } from './components/TimelineView'
+import { useSlidingIndicator } from './utils/useSlidingIndicator'
 
 type ActiveTab = 'timeline' | 'gantt' | 'kanban' | 'projects'
 
@@ -63,6 +64,7 @@ export const App: React.FC = () => {
   })
 
   const [toast, setToast] = useState<ToastState | null>(null)
+  const navSlider = useSlidingIndicator(activeTab)
 
   const showToast = useCallback(
     (message: string, isError = false, undoPayload?: SaveProjectPayload | null) => {
@@ -295,7 +297,22 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          <nav className="nav-tabs" aria-label="主视图切换">
+          <nav
+            ref={navSlider.containerRef as React.RefObject<HTMLElement>}
+            className="nav-tabs has-slider"
+            aria-label="主视图切换"
+          >
+            {navSlider.indicator.ready && (
+              <span
+                className="sliding-thumb"
+                style={{
+                  transform: `translate3d(${navSlider.indicator.left}px, ${navSlider.indicator.top}px, 0)`,
+                  width: navSlider.indicator.width,
+                  height: navSlider.indicator.height
+                }}
+                aria-hidden="true"
+              />
+            )}
             <button
               type="button"
               className={`nav-tab ${activeTab === 'timeline' ? 'active' : ''}`}
@@ -374,6 +391,7 @@ export const App: React.FC = () => {
       </header>
 
       <main className="main-content">
+        <div key={activeTab} className="view-stage">
         {activeTab === 'timeline' && (
           <TimelineView
             people={snapshot.people}
@@ -426,6 +444,7 @@ export const App: React.FC = () => {
             onDeleteProject={(proj) => setPendingDeleteProject(proj)}
           />
         )}
+        </div>
       </main>
 
       {editor.open && (

@@ -58,6 +58,7 @@ interface ProjectRow {
   illustrator: string
   project_manager: string
   licensor: string
+  model_group: string
   images_json: string
   created_at: string
   updated_at: string
@@ -70,6 +71,7 @@ interface AllocationRow {
   date: string
   minutes: number
   note: string
+  tentative: number
 }
 
 interface SettingRow {
@@ -95,6 +97,7 @@ const EXTRA_PROJECT_COLUMNS: Array<[string, string]> = [
   ['illustrator', "TEXT NOT NULL DEFAULT ''"],
   ['project_manager', "TEXT NOT NULL DEFAULT ''"],
   ['licensor', "TEXT NOT NULL DEFAULT ''"],
+  ['model_group', "TEXT NOT NULL DEFAULT ''"],
   ['images_json', "TEXT NOT NULL DEFAULT '[]'"]
 ]
 
@@ -246,6 +249,7 @@ export class StudioDatabase {
         illustrator TEXT NOT NULL DEFAULT '',
         project_manager TEXT NOT NULL DEFAULT '',
         licensor TEXT NOT NULL DEFAULT '',
+        model_group TEXT NOT NULL DEFAULT '',
         images_json TEXT NOT NULL DEFAULT '[]',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -258,6 +262,7 @@ export class StudioDatabase {
         date TEXT NOT NULL,
         minutes INTEGER NOT NULL CHECK (minutes > 0 AND minutes % 30 = 0),
         note TEXT NOT NULL DEFAULT '',
+        tentative INTEGER NOT NULL DEFAULT 0,
         UNIQUE(project_id, person_id, date)
       );
 
@@ -324,9 +329,15 @@ export class StudioDatabase {
     if (!allocCols.has('note')) {
       this.db.exec("ALTER TABLE allocations ADD COLUMN note TEXT NOT NULL DEFAULT ''")
     }
+    if (!allocCols.has('tentative')) {
+      this.db.exec('ALTER TABLE allocations ADD COLUMN tentative INTEGER NOT NULL DEFAULT 0')
+    }
 
     // Backfill structured metadata from pipe-delimited notes if present (for previously imported rows)
     this.backfillStructuredNotes()
+
+    // Backfill model_group from notes ("模型组：...") where model_group is still empty
+    this.backfillModelGroup()
 
     // Auto-populate sku_count from sku string ("8+1" -> 9) where sku_count is still 0
     const skuRows = this.db
@@ -385,6 +396,24 @@ export class StudioDatabase {
           kv.get('授权方') ?? '',
           row.id
         )
+      }
+    })
+  }
+
+  private backfillModelGroup(): void {
+    const rows = this.db
+      .prepare("SELECT id, notes FROM projects WHERE model_group = '' AND notes LIKE '%模型组：%'")
+      .all() as unknown as Array<{ id: string; notes: string }>
+    if (rows.length === 0) return
+
+    const update = this.db.prepare('UPDATE projects SET model_group = ? WHERE id = ?')
+    this.withTransaction(() => {
+      for (const row of rows) {
+        const m = /模型组：([^|\r\n]+)/.exec(row.notes)
+        const grp = m ? m[1].trim() : ''
+        if (grp) {
+          update.run(grp, row.id)
+        }
       }
     })
   }
@@ -493,7 +522,7 @@ export class StudioDatabase {
         `SELECT id, name, owner_id, planned_minutes, start_date, end_date, color, notes,
                 code, status, grade, ip, sku, sku_count, hours_per_sku, deadline_date, milestones_json,
                 project_type, priority, launch_month,
-                red_wax_date, cargo_date, illustrator, project_manager, licensor, images_json,
+                red_wax_date, cargo_date, illustrator, project_manager, licensor, model_group, images_json,
                 created_at, updated_at
          FROM projects
          ORDER BY CASE WHEN start_date = '' THEN 1 ELSE 0 END ASC, start_date ASC, created_at ASC`
@@ -525,6 +554,7 @@ export class StudioDatabase {
       illustrator: r.illustrator ?? '',
       projectManager: r.project_manager ?? '',
       licensor: r.licensor ?? '',
+      modelGroup: r.model_group ?? '',
       images: parseImagesJson(r.images_json),
       createdAt: r.created_at,
       updatedAt: r.updated_at
@@ -534,7 +564,7 @@ export class StudioDatabase {
   public listAllocations(): Allocation[] {
     const rows = this.db
       .prepare(
-        'SELECT id, project_id, person_id, date, minutes, note FROM allocations ORDER BY date ASC, project_id ASC'
+        'SELECT id, project_id, person_id, date, minutes, note, tentative FROM allocations ORDER BY date ASC, project_id ASC'
       )
       .all() as unknown as AllocationRow[]
     return rows.map((r) => ({
@@ -543,7 +573,8 @@ export class StudioDatabase {
       personId: r.person_id,
       date: r.date,
       minutes: r.minutes,
-      note: r.note ?? ''
+      note: r.note ?? '',
+      tentative: Boolean(r.tentative)
     }))
   }
 
@@ -710,6 +741,7 @@ export class StudioDatabase {
       const illustrator = (payload.illustrator ?? existing?.illustrator ?? '').trim()
       const projectManager = (payload.projectManager ?? existing?.projectManager ?? '').trim()
       const licensor = (payload.licensor ?? existing?.licensor ?? '').trim()
+      const modelGroup = (payload.modelGroup ?? existing?.modelGroup ?? '').trim()
       const images =
         payload.images !== undefined ? sanitizeImages(payload.images) : (existing?.images ?? [])
       const imagesJson = JSON.stringify(images)
@@ -729,7 +761,7 @@ export class StudioDatabase {
              SET name = ?, owner_id = ?, planned_minutes = ?, start_date = ?, end_date = ?, color = ?, notes = ?,
                  code = ?, status = ?, grade = ?, ip = ?, sku = ?, sku_count = ?, hours_per_sku = ?, deadline_date = ?, milestones_json = ?,
                  project_type = ?, priority = ?,
-                 launch_month = ?, red_wax_date = ?, cargo_date = ?, illustrator = ?, project_manager = ?, licensor = ?,
+                 launch_month = ?, red_wax_date = ?, cargo_date = ?, illustrator = ?, project_manager = ?, licensor = ?, model_group = ?,
                  images_json = ?, updated_at = ?
              WHERE id = ?`
           )
@@ -758,6 +790,7 @@ export class StudioDatabase {
             illustrator,
             projectManager,
             licensor,
+            modelGroup,
             imagesJson,
             now,
             projectId
@@ -775,9 +808,9 @@ export class StudioDatabase {
                id, name, owner_id, planned_minutes, start_date, end_date, color, notes,
                code, status, grade, ip, sku, sku_count, hours_per_sku, deadline_date, milestones_json,
                project_type, priority,
-               launch_month, red_wax_date, cargo_date, illustrator, project_manager, licensor,
+               launch_month, red_wax_date, cargo_date, illustrator, project_manager, licensor, model_group,
                images_json, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             projectId,
@@ -805,6 +838,7 @@ export class StudioDatabase {
             illustrator,
             projectManager,
             licensor,
+            modelGroup,
             imagesJson,
             createdAt,
             now
@@ -815,7 +849,7 @@ export class StudioDatabase {
       this.db.prepare('DELETE FROM allocations WHERE project_id = ?').run(projectId)
 
       const insertAlloc = this.db.prepare(
-        'INSERT INTO allocations (id, project_id, person_id, date, minutes, note) VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO allocations (id, project_id, person_id, date, minutes, note, tentative) VALUES (?, ?, ?, ?, ?, ?, ?)'
       )
       for (const item of cleanAllocations) {
         insertAlloc.run(
@@ -824,7 +858,8 @@ export class StudioDatabase {
           item.personId || payload.ownerId,
           item.date,
           item.minutes,
-          (item.note ?? '').trim().slice(0, 60)
+          (item.note ?? '').trim().slice(0, 60),
+          item.tentative ? 1 : 0
         )
       }
 
@@ -854,6 +889,7 @@ export class StudioDatabase {
         illustrator,
         projectManager,
         licensor,
+        modelGroup,
         images,
         createdAt,
         updatedAt: now

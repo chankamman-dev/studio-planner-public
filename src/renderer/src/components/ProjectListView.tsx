@@ -8,7 +8,13 @@ import {
   PROJECT_STATUS_OPTIONS,
   ProjectImage
 } from '@shared/types'
-import { getGradeTone, getStatusTone, getThumbnailUrl } from '../utils/projectMeta'
+import {
+  collectModelGroups,
+  getGradeTone,
+  getStatusTone,
+  getThumbnailUrl,
+  shortModelGroupLabel
+} from '../utils/projectMeta'
 import { ImageLightbox } from './ImageLightbox'
 
 interface ProjectListViewProps {
@@ -31,6 +37,7 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
   const [ownerFilter, setOwnerFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [ipFilter, setIpFilter] = useState('')
+  const [groupFilter, setGroupFilter] = useState('')
   const [keyword, setKeyword] = useState('')
   const [onlyUnscheduled, setOnlyUnscheduled] = useState(false)
   const [lightboxImages, setLightboxImages] = useState<ProjectImage[] | null>(null)
@@ -53,6 +60,8 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
       a.localeCompare(b, 'zh-CN')
     )
   }, [projects])
+
+  const allGroups = useMemo(() => collectModelGroups(projects), [projects])
 
   const rows = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
@@ -83,17 +92,18 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
         }
         if (statusFilter && row.project.status !== statusFilter) return false
         if (ipFilter && row.project.ip !== ipFilter) return false
+        if (groupFilter && row.project.modelGroup !== groupFilter) return false
         if (onlyUnscheduled && row.unscheduledMinutes <= 0 && row.project.plannedMinutes > 0) {
           return false
         }
         if (kw) {
           const hay =
-            `${row.project.name} ${row.project.code} ${row.project.ip} ${row.project.sku} ${row.ownerName} ${row.participantNames.join(' ')} ${row.project.notes}`.toLowerCase()
+            `${row.project.name} ${row.project.code} ${row.project.ip} ${row.project.sku} ${row.project.modelGroup} ${row.ownerName} ${row.participantNames.join(' ')} ${row.project.notes}`.toLowerCase()
           if (!hay.includes(kw)) return false
         }
         return true
       })
-  }, [projects, allocsByProject, peopleById, ownerFilter, statusFilter, ipFilter, keyword, onlyUnscheduled])
+  }, [projects, allocsByProject, peopleById, ownerFilter, statusFilter, ipFilter, groupFilter, keyword, onlyUnscheduled])
 
   const totals = useMemo(() => {
     return rows.reduce(
@@ -118,6 +128,20 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
+          {allGroups.length > 0 && (
+            <select
+              className="select select-sm"
+              value={groupFilter}
+              onChange={(e) => setGroupFilter(e.target.value)}
+            >
+              <option value="">全部模型组</option>
+              {allGroups.map((g) => (
+                <option key={g} value={g}>
+                  {shortModelGroupLabel(g)}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             className="select select-sm"
             value={statusFilter}
@@ -271,6 +295,9 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
                             }}
                           >
                             {row.project.code && <span className="tabular">{row.project.code}</span>}
+                            {row.project.modelGroup && (
+                              <span>· {shortModelGroupLabel(row.project.modelGroup)}</span>
+                            )}
                             {row.project.ip && <span>· {row.project.ip}</span>}
                             {row.project.sku && <span>· SKU {row.project.sku}</span>}
                             {row.project.projectType && <span>· {row.project.projectType}</span>}

@@ -25,6 +25,7 @@ export interface TimelineBarSegment {
   project: Project
   personId: string
   note: string
+  tentative: boolean
   startDate: string
   endDate: string
   totalMinutes: number
@@ -105,6 +106,7 @@ export function buildPersonTimelineLayout(params: {
           project,
           personId: person.id,
           note,
+          tentative: sorted.length > 0 && sorted.every((a) => Boolean(a.tentative)),
           startDate,
           endDate,
           totalMinutes,
@@ -162,7 +164,7 @@ function uniqueNote(note: string, siblings: readonly { note?: string }[]): strin
 
 export function scheduleNewStage(person: Person, start: string, minutes: number, note: string,
   previous: readonly { personId?: string; date: string; note?: string }[],
-  others: readonly Allocation[], workdays: readonly number[]): DraftAllocation[] {
+  others: readonly Allocation[], workdays: readonly number[], tentative = false): DraftAllocation[] {
   const prior = previous.filter(a => a.personId === person.id)
   const stage = uniqueNote(note, prior)
   // One project/person/date is one database row, including partially booked days.
@@ -177,7 +179,7 @@ export function scheduleNewStage(person: Person, start: string, minutes: number,
   if (!result.allocations.length || result.unscheduledMinutes > 0) {
     throw new Error('该日期之后可用工时不足，请调整开始日期或工时。')
   }
-  return result.allocations.map(a => ({ ...a, personId: person.id, note: stage }))
+  return result.allocations.map(a => ({ ...a, personId: person.id, note: stage, tentative }))
 }
 
 function projectToBasePayload(project: Project): Omit<SaveProjectPayload, 'allocations'> {
@@ -207,6 +209,7 @@ function projectToBasePayload(project: Project): Omit<SaveProjectPayload, 'alloc
     illustrator: project.illustrator,
     projectManager: project.projectManager,
     licensor: project.licensor,
+    modelGroup: project.modelGroup,
     images: project.images
   }
 }
@@ -277,7 +280,13 @@ export function buildDropProjectPayload(params: {
   }
   const otherPeopleAllocs: DraftAllocation[] = projectAllocs
     .filter((a) => a.personId !== targetPerson.id)
-    .map((a) => ({ personId: a.personId, date: a.date, minutes: a.minutes, note: a.note ?? '' }))
+    .map((a) => ({
+      personId: a.personId,
+      date: a.date,
+      minutes: a.minutes,
+      note: a.note ?? '',
+      tentative: Boolean(a.tentative)
+    }))
   const otherScheduledMins = otherPeopleAllocs.reduce((s, a) => s + a.minutes, 0)
 
   // Decide how many minutes to schedule for targetPerson
@@ -376,10 +385,17 @@ export function buildMoveBarPayload(params: {
         personId: targetPersonId,
         date: deltaDays === 0 ? a.date : addDays(a.date, deltaDays),
         minutes: a.minutes,
-        note: aNote
+        note: aNote,
+        tentative: Boolean(a.tentative)
       })
     } else {
-      untouched.push({ personId: a.personId, date: a.date, minutes: a.minutes, note: aNote })
+      untouched.push({
+        personId: a.personId,
+        date: a.date,
+        minutes: a.minutes,
+        note: aNote,
+        tentative: Boolean(a.tentative)
+      })
     }
   }
 
@@ -442,6 +458,8 @@ export function buildResizeBarPayload(params: {
   const projectAllocs = allAllocations.filter((a) => a.projectId === project.id)
   const otherPeopleAllocs: DraftAllocation[] = []
   const existingPersonByDate = new Map<string, number>()
+  let segmentTentativeCount = 0
+  let segmentTotalCount = 0
 
   for (const a of projectAllocs) {
     const aNote = (a.note ?? '').trim()
@@ -449,10 +467,19 @@ export function buildResizeBarPayload(params: {
       a.personId === person.id && (segmentNote === undefined || aNote === targetNote)
     if (inThisSegment) {
       existingPersonByDate.set(a.date, a.minutes)
+      segmentTotalCount += 1
+      if (a.tentative) segmentTentativeCount += 1
     } else {
-      otherPeopleAllocs.push({ personId: a.personId, date: a.date, minutes: a.minutes, note: aNote })
+      otherPeopleAllocs.push({
+        personId: a.personId,
+        date: a.date,
+        minutes: a.minutes,
+        note: aNote,
+        tentative: Boolean(a.tentative)
+      })
     }
   }
+  const isSegmentTentative = segmentTotalCount > 0 && segmentTentativeCount === segmentTotalCount
 
   // Other projects occupying `person`
   const otherProjectsUsed = new Map<string, number>()
@@ -484,7 +511,8 @@ export function buildResizeBarPayload(params: {
         personId: person.id,
         date,
         minutes: existingPersonByDate.get(date)!,
-        note: targetNote
+        note: targetNote,
+        tentative: isSegmentTentative
       })
     } else if (isWorkday(date, workdays)) {
       const usedOther = otherProjectsUsed.get(date) ?? 0
@@ -496,7 +524,8 @@ export function buildResizeBarPayload(params: {
           personId: person.id,
           date,
           minutes: assign,
-          note: targetNote
+          note: targetNote,
+          tentative: isSegmentTentative
         })
         if (hasLockedBudget) budgetLeftForAddedDays -= assign
       }
@@ -509,7 +538,8 @@ export function buildResizeBarPayload(params: {
       personId: person.id,
       date: newSegStart,
       minutes: person.dailyCapacityMinutes,
-      note: targetNote
+      note: targetNote,
+      tentative: isSegmentTentative
     })
   }
 
@@ -550,9 +580,55 @@ export function buildUpdateBarNotePayload(params: {
     .map((a) => {
       const aNote = (a.note ?? '').trim()
       if (a.personId === personId && aNote === cleanOld) {
-        return { personId: a.personId, date: a.date, minutes: a.minutes, note: cleanNew }
+        return {
+          personId: a.personId,
+          date: a.date,
+          minutes: a.minutes,
+          note: cleanNew,
+          tentative: Boolean(a.tentative)
+        }
       }
-      return { personId: a.personId, date: a.date, minutes: a.minutes, note: aNote }
+      return {
+        personId: a.personId,
+        date: a.date,
+        minutes: a.minutes,
+        note: aNote,
+        tentative: Boolean(a.tentative)
+      }
+    })
+
+  return {
+    ...projectToBasePayload(project),
+    allocations: sortDraftAllocations(updated)
+  }
+}
+
+/**
+ * Toggles the tentative (grey dashed placeholder) flag on a specific timeline bar segment.
+ */
+export function buildToggleBarTentativePayload(params: {
+  project: Project
+  personId: string
+  segmentNote: string
+  tentative: boolean
+  allAllocations: readonly Allocation[]
+}): SaveProjectPayload {
+  const { project, personId, segmentNote, tentative, allAllocations } = params
+  const cleanNote = segmentNote.trim()
+  const updated = allAllocations
+    .filter((a) => a.projectId === project.id)
+    .map((a) => {
+      const aNote = (a.note ?? '').trim()
+      if (a.personId === personId && aNote === cleanNote) {
+        return { personId: a.personId, date: a.date, minutes: a.minutes, note: aNote, tentative }
+      }
+      return {
+        personId: a.personId,
+        date: a.date,
+        minutes: a.minutes,
+        note: aNote,
+        tentative: Boolean(a.tentative)
+      }
     })
 
   return {
@@ -571,20 +647,35 @@ export function buildAddCollaboratorPayload(params: {
   startDate: string
   targetMinutes: number
   note?: string
+  tentative?: boolean
   allAllocations: readonly Allocation[]
   workdays: readonly number[]
 }): SaveProjectPayload {
-  const { project, collaborator, startDate, targetMinutes, note = '', allAllocations, workdays } =
-    params
+  const {
+    project,
+    collaborator,
+    startDate,
+    targetMinutes,
+    note = '',
+    tentative = false,
+    allAllocations,
+    workdays
+  } = params
   if (!isValidDateStr(startDate) || targetMinutes <= 0) {
     throw new Error('请填写有效的协作开始日期和分配工时')
   }
 
   const previous = allAllocations.filter(a => a.projectId === project.id)
   const added = scheduleNewStage(collaborator, startDate, targetMinutes, note, previous,
-    allAllocations.filter(a => a.projectId !== project.id), workdays)
+    allAllocations.filter(a => a.projectId !== project.id), workdays, tentative)
   const combined = sortDraftAllocations([
-    ...previous.map(({ personId, date, minutes, note }) => ({ personId, date, minutes, note })),
+    ...previous.map(({ personId, date, minutes, note, tentative }) => ({
+      personId,
+      date,
+      minutes,
+      note,
+      tentative: Boolean(tentative)
+    })),
     ...added
   ])
   const totalScheduled = combined.reduce((s, a) => s + a.minutes, 0)

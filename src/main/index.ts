@@ -68,7 +68,8 @@ function createMainWindow(): void {
     minWidth: 1024,
     minHeight: 660,
     title: 'Studio Planner — 团队项目排期工具',
-    backgroundColor: '#F6F7FB',
+    backgroundColor: '#FFFFFF',
+    autoHideMenuBar: true,
     show: false,
     icon: iconPath ? nativeImage.createFromPath(iconPath) : undefined,
     webPreferences: {

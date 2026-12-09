@@ -215,4 +215,33 @@ describe('StudioDatabase SQLite persistence & consistency', () => {
     expect(() => loadDemoData(db)).toThrow(/已有人员或项目数据/)
     db.close()
   })
+
+  it('persists modelGroup and tentative allocations across reloads', () => {
+    const dbPath = makeTempDbPath()
+    const db1 = new StudioDatabase(dbPath)
+    const p1 = db1.savePerson({ name: '陈淦民', dailyCapacityMinutes: 480 })
+    db1.saveProject({
+      name: '预估反馈测试',
+      ownerId: p1.id,
+      plannedMinutes: 960,
+      startDate: '2026-12-07',
+      endDate: '2026-12-08',
+      color: '#2563EB',
+      notes: '',
+      modelGroup: '原型三组-淦民',
+      allocations: [
+        { personId: p1.id, date: '2026-12-07', minutes: 480, note: '正式', tentative: false },
+        { personId: p1.id, date: '2026-12-08', minutes: 480, note: '品牌方反馈', tentative: true }
+      ]
+    })
+    db1.close()
+
+    const db2 = new StudioDatabase(dbPath)
+    expect(db2.listProjects()[0].modelGroup).toBe('原型三组-淦民')
+    const allocs = db2.listAllocations()
+    expect(allocs).toHaveLength(2)
+    expect(allocs[0].tentative).toBe(false)
+    expect(allocs[1].tentative).toBe(true)
+    db2.close()
+  })
 })

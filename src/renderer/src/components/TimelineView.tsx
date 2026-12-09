@@ -7,8 +7,6 @@ import {
   ChevronUp,
   Database,
   FilterX,
-  Flag,
-  GripVertical,
   Maximize2,
   PanelLeftClose,
   PanelLeftOpen,
@@ -29,6 +27,7 @@ import {
   getIsoWeekday,
   getWeekStartMonday,
   getWeekdayLabel,
+  isValidDateStr,
   isWorkday
 } from '@shared/dateUtils'
 import { formatHours, formatHoursWithUnit, hoursToMinutes } from '@shared/scheduler'
@@ -39,6 +38,7 @@ import {
   buildPersonTimelineLayout,
   buildResizeBarPayload,
   buildTimelineDates,
+  buildToggleBarTentativePayload,
   buildUpdateBarNotePayload,
   diffDays,
   findEndDateForWorkdays,
@@ -54,11 +54,13 @@ import {
   STAGE_NOTE_PRESETS
 } from '@shared/types'
 import {
+  collectModelGroups,
   getGradeTone,
   getStatusTone,
   getThumbnailUrl,
-  hexToRgba
+  shortModelGroupLabel
 } from '../utils/projectMeta'
+import { useSlidingIndicator } from '../utils/useSlidingIndicator'
 
 interface TimelineViewProps {
   people: Person[]
@@ -151,25 +153,138 @@ function projectToUndoPayload(
     illustrator: project.illustrator,
     projectManager: project.projectManager,
     licensor: project.licensor,
+    modelGroup: project.modelGroup,
     images: project.images,
     allocations: allAllocations
       .filter((a) => a.projectId === project.id)
-      .map((a) => ({ personId: a.personId, date: a.date, minutes: a.minutes, note: a.note ?? '' }))
+      .map((a) => ({
+        personId: a.personId,
+        date: a.date,
+        minutes: a.minutes,
+        note: a.note ?? '',
+        tentative: Boolean(a.tentative)
+      }))
   }
 }
 
-export function getPoolReviewBadge(project: Project): { text: string; highlight: boolean } | null {
-  if (project.milestones && project.milestones.length > 0) {
-    const reviewMs =
-      project.milestones.find((m) => m.label.includes('送审') || m.label.includes('审')) ??
-      project.milestones[0]
-    return { text: `${reviewMs.label} ${reviewMs.date}`, highlight: true }
+type DockSortMode = 'urgency' | 'grade' | 'launch' | 'default'
+
+const GRADE_RANK: Record<string, number> = { SS: 0, S: 1, A: 2, B: 3, C: 4 }
+
+function isProjectDoneOrPaused(project: Project): boolean {
+  const s = project.status ?? ''
+  return s.includes('已完成') || s.includes('已发红蜡') || s === '暂停'
+}
+
+function getKeyDates(project: Project): string[] {
+  const candidates: string[] = []
+  for (const m of project.milestones ?? []) {
+    if (m.date) candidates.push(m.date.replace(/\//g, '-'))
+  }
+  if (project.deadlineDate) candidates.push(project.deadlineDate.replace(/\//g, '-'))
+  if (project.redWaxDate) {
+    const norm = project.redWaxDate.replace(/\//g, '-')
+    if (/^\d{4}-\d{2}-\d{2}$/.test(norm)) candidates.push(norm)
+  }
+  candidates.sort()
+  return candidates
+}
+
+function getNextUpcomingKeyDate(project: Project, today: string): string {
+  const dates = getKeyDates(project)
+  return dates.find((d) => d >= today) ?? ''
+}
+
+function getUrgencySortTuple(project: Project, today: string): [number, string, number] {
+  const done = isProjectDoneOrPaused(project)
+  const upcoming = getNextUpcomingKeyDate(project, today)
+  const gradeRank = GRADE_RANK[project.grade.toUpperCase()] ?? 9
+  if (upcoming && !done) return [0, upcoming, gradeRank]
+  if (upcoming && done) return [1, upcoming, gradeRank]
+  if (!done) return [2, '9999-99-99', gradeRank]
+  return [3, '9999-99-99', gradeRank]
+}
+
+function parseLaunchMonthKey(raw: string): number {
+  const m = /(\d{4})\D+(\d{1,2})/.exec(raw || '')
+  if (!m) return 999999
+  return Number(m[1]) * 100 + Number(m[2])
+}
+
+const MiniRing: React.FC<{
+  percent: number
+  size: number
+  strokeWidth: number
+  color: string
+  trackColor?: string
+  children?: React.ReactNode
+}> = ({ percent, size, strokeWidth, color, trackColor = '#ebebeb', children }) => {
+  const clamped = Math.max(0, Math.min(100, percent))
+  const r = (size - strokeWidth) / 2
+  const c = 2 * Math.PI * r
+  const offset = c * (1 - clamped / 100)
+  return (
+    <div className="mini-ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={trackColor}
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={offset}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </svg>
+      {children && <div className="mini-ring-center">{children}</div>}
+    </div>
+  )
+}
+
+export function getPoolReviewBadge(
+  project: Project,
+  today?: string
+): { text: string; highlight: boolean } | null {
+  const norm = (d: string) => d.replace(/\//g, '-')
+  const isUpcoming = (d: string) => !today || norm(d) >= today
+
+  const candidates: Array<{ label: string; date: string; priority: number }> = []
+  for (const m of project.milestones ?? []) {
+    if (m.date) {
+      candidates.push({
+        label: m.label,
+        date: m.date,
+        priority: m.label.includes('送审') || m.label.includes('审') ? 0 : 1
+      })
+    }
   }
   if (project.deadlineDate) {
-    return { text: `截止 ${project.deadlineDate}`, highlight: true }
+    candidates.push({ label: '截止', date: project.deadlineDate, priority: 0 })
   }
   if (project.redWaxDate) {
-    return { text: `红蜡下放 ${project.redWaxDate}`, highlight: true }
+    candidates.push({ label: '红蜡下放', date: project.redWaxDate, priority: 1 })
+  }
+
+  if (candidates.length > 0) {
+    const upcoming = candidates
+      .filter((c) => isUpcoming(c.date))
+      .sort((a, b) => norm(a.date).localeCompare(norm(b.date)) || a.priority - b.priority)
+    if (upcoming.length > 0) {
+      return { text: `${upcoming[0].label} ${upcoming[0].date}`, highlight: true }
+    }
+    const latestPast = [...candidates].sort((a, b) => norm(b.date).localeCompare(norm(a.date)))[0]
+    return { text: `${latestPast.label} ${latestPast.date} (已过)`, highlight: false }
   }
   if (project.launchMonth) {
     return { text: `上市 ${project.launchMonth}`, highlight: false }
@@ -216,6 +331,24 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   const [dockTab, setDockTab] = useState<'unscheduled' | 'all'>('unscheduled')
   const [dockQuery, setDockQuery] = useState<string>('')
   const [dockStatus, setDockStatus] = useState<string>('')
+  const [dockGroup, setDockGroup] = useState<string>(() => {
+    try {
+      return localStorage.getItem('sp_dock_group') ?? ''
+    } catch {
+      return ''
+    }
+  })
+  const [dockSort, setDockSort] = useState<DockSortMode>(() => {
+    try {
+      const saved = localStorage.getItem('sp_dock_sort')
+      if (saved === 'urgency' || saved === 'grade' || saved === 'launch' || saved === 'default') {
+        return saved
+      }
+      return 'urgency'
+    } catch {
+      return 'urgency'
+    }
+  })
   const [jumpDate, setJumpDate] = useState<string>(today)
 
   const [barDrag, setBarDrag] = useState<ActiveBarDrag | null>(null)
@@ -230,6 +363,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     hoursText: string
     startDate: string
     note: string
+    tentative: boolean
   } | null>(null)
   const [quickNote, setQuickNote] = useState<{
     bar: TimelineBarSegment
@@ -311,6 +445,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     }
     return { workdayFlags: flags, nonWorkdayBands: bands, weekStartOffsets: mondayOffsets }
   }, [dates, settings.workdays])
+
+  const windowWorkdayCount = useMemo(
+    () => workdayFlags.reduce((sum, wd) => sum + (wd ? 1 : 0), 0),
+    [workdayFlags]
+  )
 
   const todayIndex = useMemo(() => {
     const idx = diffDays(timelineStart, today)
@@ -404,30 +543,95 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       })
   }, [projects, allocMinutesByProject, filterProjectId, filterPersonId, participantsByProject])
 
+  const allModelGroups = useMemo(() => collectModelGroups(projects), [projects])
+
+  const handleSelectDockGroup = (grp: string) => {
+    setDockGroup(grp)
+    try {
+      localStorage.setItem('sp_dock_group', grp)
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  const handleSelectDockSort = (mode: DockSortMode) => {
+    setDockSort(mode)
+    try {
+      localStorage.setItem('sp_dock_sort', mode)
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   const upcomingNodes = useMemo(() => projects.flatMap(project => {
     if (filterProjectId && project.id !== filterProjectId) return []
     if (filterPersonId && !participantsByProject.get(project.id)?.has(filterPersonId)) return []
-    const nodes = [...(project.milestones ?? []),
+    if (dockGroup && project.modelGroup !== dockGroup) return []
+    const rawNodes = [...(project.milestones ?? []),
       { label: '截止', date: project.deadlineDate },
       { label: '红蜡下放', date: project.redWaxDate }]
-    return nodes
-      .filter((node, i) => node.date >= today &&
-        nodes.findIndex(other => other.date === node.date && other.label === node.label) === i)
-      .map(node => ({ ...node, project }))
-  }).sort((a, b) => a.date.localeCompare(b.date)), [projects, today, filterProjectId, filterPersonId, participantsByProject])
+    const normalized = rawNodes
+      .map((node) => ({ label: node.label, date: (node.date ?? '').trim().replace(/\//g, '-') }))
+      .filter((node) => isValidDateStr(node.date) && node.date >= today)
+    return normalized
+      .filter((node, i) =>
+        normalized.findIndex((other) => other.date === node.date && other.label === node.label) === i
+      )
+      .map((node) => ({ ...node, project }))
+  }).sort((a, b) => a.date.localeCompare(b.date)), [projects, today, filterProjectId, filterPersonId, participantsByProject, dockGroup])
+
+  const { scopedUnscheduledCount, scopedTotalCount } = useMemo(() => {
+    if (!dockGroup) {
+      return {
+        scopedUnscheduledCount: unscheduledProjects.length,
+        scopedTotalCount: projects.length
+      }
+    }
+    return {
+      scopedUnscheduledCount: unscheduledProjects.filter((p) => p.modelGroup === dockGroup).length,
+      scopedTotalCount: projects.filter((p) => p.modelGroup === dockGroup).length
+    }
+  }, [dockGroup, unscheduledProjects, projects])
 
   const dockProjects = useMemo(() => {
     const base = dockTab === 'unscheduled' ? unscheduledProjects : projects
     const kw = dockQuery.trim().toLowerCase()
-    return base.filter((p) => {
+    const filtered = base.filter((p) => {
+      if (dockGroup && p.modelGroup !== dockGroup) return false
       if (dockStatus && p.status !== dockStatus) return false
       if (kw) {
-        const hay = `${p.name} ${p.code} ${p.ip} ${p.sku} ${p.status} ${p.notes}`.toLowerCase()
+        const hay = `${p.name} ${p.code} ${p.ip} ${p.sku} ${p.status} ${p.modelGroup} ${p.notes}`.toLowerCase()
         if (!hay.includes(kw)) return false
       }
       return true
     })
-  }, [dockTab, unscheduledProjects, projects, dockQuery, dockStatus])
+
+    if (dockSort === 'default') return filtered
+    return [...filtered].sort((a, b) => {
+      if (dockSort === 'urgency') {
+        const [ta, da, ga] = getUrgencySortTuple(a, today)
+        const [tb, db, gb] = getUrgencySortTuple(b, today)
+        if (ta !== tb) return ta - tb
+        if (da !== db) return da < db ? -1 : 1
+        return ga - gb
+      }
+      if (dockSort === 'grade') {
+        const ga = GRADE_RANK[a.grade.toUpperCase()] ?? 9
+        const gb = GRADE_RANK[b.grade.toUpperCase()] ?? 9
+        if (ga !== gb) return ga - gb
+        return (getNextUpcomingKeyDate(a, today) || '9999').localeCompare(
+          getNextUpcomingKeyDate(b, today) || '9999'
+        )
+      }
+      if (dockSort === 'launch') {
+        const la = parseLaunchMonthKey(a.launchMonth)
+        const lb = parseLaunchMonthKey(b.launchMonth)
+        if (la !== lb) return la - lb
+        return (GRADE_RANK[a.grade.toUpperCase()] ?? 9) - (GRADE_RANK[b.grade.toUpperCase()] ?? 9)
+      }
+      return 0
+    })
+  }, [dockTab, unscheduledProjects, projects, dockGroup, dockQuery, dockStatus, dockSort, today])
 
   const visiblePeople = useMemo(() => {
     let list = people
@@ -821,7 +1025,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     if (allocations.some(a => a.projectId === project.id && a.personId === person.id)) {
       setQuickNote(null)
       setQuickCollab({ project, personId: person.id, startDate: dropDate,
-        hoursText: formatHours(person.dailyCapacityMinutes), note: '',
+        hoursText: formatHours(person.dailyCapacityMinutes), note: '', tentative: false,
         x: Math.max(8, Math.min(e.clientX, window.innerWidth - 330)),
         y: Math.max(8, Math.min(e.clientY, window.innerHeight - 440)) })
       return
@@ -872,8 +1076,29 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       personId: stage ? bar.personId : candidate?.id ?? '',
       hoursText: stage ? formatHours(peopleById.get(bar.personId)!.dailyCapacityMinutes) : defaultHours,
       startDate: stage ? addDays(bar.endDate, 1) : proj.startDate || today,
-      note: ''
+      note: '',
+      tentative: false
     })
+  }
+
+  const handleToggleBarTentative = (bar: TimelineBarSegment, e: React.MouseEvent) => {
+    e.stopPropagation()
+    const nextTentative = !bar.tentative
+    const undoPayload = projectToUndoPayload(bar.project, allocations)
+    const payload = buildToggleBarTentativePayload({
+      project: bar.project,
+      personId: bar.personId,
+      segmentNote: bar.note,
+      tentative: nextTentative,
+      allAllocations: allocations
+    })
+    void onDirectSaveProject(
+      payload,
+      undoPayload,
+      nextTentative
+        ? `已将「${bar.project.name}」此段排期标为「预估占位」`
+        : `已将「${bar.project.name}」此段排期转为正式排期`
+    )
   }
 
   const handleOpenQuickNote = (bar: TimelineBarSegment, e: React.MouseEvent) => {
@@ -919,6 +1144,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
         startDate: quickCollab.startDate || today,
         targetMinutes: mins,
         note: quickCollab.note,
+        tentative: quickCollab.tentative,
         allAllocations: allocations,
         workdays: settings.workdays
       })
@@ -946,6 +1172,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           : dayWidth <= 25
             ? 'quarter'
             : null
+
+  const zoomSlider = useSlidingIndicator(activePreset)
+  const dockTabSlider = useSlidingIndicator(`${dockTab}-${scopedUnscheduledCount}-${scopedTotalCount}`)
 
   const hasFilter = Boolean(filterPersonId || filterProjectId)
 
@@ -997,32 +1226,34 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             <span className="count-pill tabular">{unscheduledProjects.length}</span>
           </button>
 
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setTimelineStart((s) => addDays(s, -14))}
-          >
-            <ChevronLeft size={14} />
-            更早
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              setJumpDate(today)
-              scrollToDate(today)
-            }}
-          >
-            今天
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setTimelineStart((s) => addDays(s, 14))}
-          >
-            更晚
-            <ChevronRight size={14} />
-          </button>
+          <div className="bui-btn-group">
+            <button
+              type="button"
+              className="bui-group-btn"
+              onClick={() => setTimelineStart((s) => addDays(s, -14))}
+            >
+              <ChevronLeft size={14} />
+              更早
+            </button>
+            <button
+              type="button"
+              className="bui-group-btn"
+              onClick={() => {
+                setJumpDate(today)
+                scrollToDate(today)
+              }}
+            >
+              今天
+            </button>
+            <button
+              type="button"
+              className="bui-group-btn"
+              onClick={() => setTimelineStart((s) => addDays(s, 14))}
+            >
+              更晚
+              <ChevronRight size={14} />
+            </button>
+          </div>
 
           <input
             type="date"
@@ -1037,7 +1268,18 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             }}
           />
 
-          <div className="segmented" aria-label="缩放视图">
+          <div ref={zoomSlider.containerRef} className="segmented has-slider" aria-label="缩放视图">
+            {zoomSlider.indicator.ready && (
+              <span
+                className="sliding-thumb"
+                style={{
+                  transform: `translate3d(${zoomSlider.indicator.left}px, ${zoomSlider.indicator.top}px, 0)`,
+                  width: zoomSlider.indicator.width,
+                  height: zoomSlider.indicator.height
+                }}
+                aria-hidden="true"
+              />
+            )}
             {(
               [
                 ['week', '周'],
@@ -1165,22 +1407,33 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             <aside className="pool-dock">
               <div className="pool-dock-header">
                 <div className="pool-dock-title-row">
-                  <span className="pool-dock-title">项目排期池</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <div className="segmented">
+                  <span className="pool-dock-title">排期池</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                    <div ref={dockTabSlider.containerRef} className="segmented pool-dock-tabs has-slider">
+                      {dockTabSlider.indicator.ready && (
+                        <span
+                          className="sliding-thumb"
+                          style={{
+                            transform: `translate3d(${dockTabSlider.indicator.left}px, ${dockTabSlider.indicator.top}px, 0)`,
+                            width: dockTabSlider.indicator.width,
+                            height: dockTabSlider.indicator.height
+                          }}
+                          aria-hidden="true"
+                        />
+                      )}
                       <button
                         type="button"
                         className={`segmented-btn ${dockTab === 'unscheduled' ? 'active' : ''}`}
                         onClick={() => setDockTab('unscheduled')}
                       >
-                        待排 ({unscheduledProjects.length})
+                        待排 {scopedUnscheduledCount}
                       </button>
                       <button
                         type="button"
                         className={`segmented-btn ${dockTab === 'all' ? 'active' : ''}`}
                         onClick={() => setDockTab('all')}
                       >
-                        全部 ({projects.length})
+                        全部 {scopedTotalCount}
                       </button>
                     </div>
                     <button
@@ -1194,25 +1447,44 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   </div>
                 </div>
 
-                <div className="pool-dock-filters">
-                  <div style={{ position: 'relative', flex: 1 }}>
-                    <Search
-                      size={12}
-                      color="#94a3b8"
-                      style={{ position: 'absolute', left: 8, top: 8, pointerEvents: 'none' }}
-                    />
-                    <input
-                      type="text"
-                      className="input input-sm"
-                      style={{ width: '100%', paddingLeft: 24 }}
-                      placeholder="搜项目/IP/编码..."
-                      value={dockQuery}
-                      onChange={(e) => setDockQuery(e.target.value)}
-                    />
+                {allModelGroups.length > 0 && (
+                  <div className="pool-group-pills" role="group" aria-label="模型组筛选">
+                    <button
+                      type="button"
+                      className={`pool-group-pill ${dockGroup === '' ? 'active' : ''}`}
+                      onClick={() => handleSelectDockGroup('')}
+                    >
+                      全部
+                    </button>
+                    {allModelGroups.map((grp) => (
+                      <button
+                        key={grp}
+                        type="button"
+                        className={`pool-group-pill ${dockGroup === grp ? 'active' : ''}`}
+                        onClick={() => handleSelectDockGroup(dockGroup === grp ? '' : grp)}
+                        title={grp}
+                      >
+                        {shortModelGroupLabel(grp)}
+                      </button>
+                    ))}
                   </div>
+                )}
+
+                <div className="bui-search-well">
+                  <Search size={13} color="#a1a1a1" style={{ flexShrink: 0 }} />
+                  <input
+                    type="text"
+                    className="bui-search-input"
+                    placeholder="搜项目 / IP / 编码..."
+                    value={dockQuery}
+                    onChange={(e) => setDockQuery(e.target.value)}
+                  />
+                </div>
+
+                <div className="pool-dock-filters">
                   <select
                     className="select select-sm"
-                    style={{ width: 90 }}
+                    style={{ flex: 1, minWidth: 0 }}
                     value={dockStatus}
                     onChange={(e) => setDockStatus(e.target.value)}
                   >
@@ -1222,6 +1494,18 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                         {st}
                       </option>
                     ))}
+                  </select>
+                  <select
+                    className="select select-sm"
+                    style={{ flex: 1, minWidth: 0 }}
+                    value={dockSort}
+                    onChange={(e) => handleSelectDockSort(e.target.value as DockSortMode)}
+                    title="项目排序方式"
+                  >
+                    <option value="urgency">按节点紧急</option>
+                    <option value="grade">按等级优先</option>
+                    <option value="launch">按上市月份</option>
+                    <option value="default">默认顺序</option>
                   </select>
                 </div>
               </div>
@@ -1237,13 +1521,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     const gradeTone = getGradeTone(proj.grade)
                     const schedMins = allocMinutesByProject.get(proj.id) ?? 0
                     const cover = proj.images[0]
-                    const node = getPoolReviewBadge(proj)
+                    const node = getPoolReviewBadge(proj, today)
 
                     return (
                       <div
                         key={proj.id}
                         className="pool-card"
-                        style={{ borderLeftColor: proj.color }}
                         draggable
                         onDragStart={(e) => {
                           setPoolDragProjectId(proj.id)
@@ -1257,7 +1540,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                         onClick={() => onOpenProject(proj)}
                         title="拖到右侧成员行排期，或点击编辑"
                       >
-                        {cover ? (
+                        {cover && (
                           <img
                             src={getThumbnailUrl(cover.filename)}
                             alt={proj.name}
@@ -1266,57 +1549,53 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             decoding="async"
                             draggable={false}
                           />
-                        ) : (
-                          <GripVertical
-                            size={14}
-                            color="#94a3b8"
-                            style={{ marginTop: 2, flexShrink: 0 }}
-                          />
                         )}
                         <div className="pool-card-body">
-                          <div className="pool-card-name">{proj.name}</div>
-                          <div className="pool-card-meta">
+                          <div className="pool-card-head">
+                            {!cover && (
+                              <span
+                                className="pool-card-dot"
+                                style={{ background: proj.color }}
+                              />
+                            )}
+                            <div className="pool-card-name">{proj.name}</div>
                             {proj.grade && (
                               <span
-                                className="pill pill-sm"
+                                className="pool-grade-tag"
                                 style={{
                                   background: gradeTone.bg,
-                                  color: gradeTone.color,
-                                  borderColor: gradeTone.border
+                                  color: gradeTone.color
                                 }}
                               >
                                 {proj.grade}
                               </span>
                             )}
+                          </div>
+                          <div className="pool-card-meta">
                             {proj.status && (
                               <span
-                                className="pill pill-sm"
+                                className="soft-tag"
                                 style={{
                                   background: statusTone.bg,
-                                  color: statusTone.color,
-                                  borderColor: statusTone.border
+                                  color: statusTone.color
                                 }}
                               >
                                 {proj.status}
                               </span>
                             )}
                             {proj.sku && (
-                              <span className="pill pill-sm pill-muted tabular">{proj.sku}</span>
+                              <span className="pool-meta-text tabular">SKU {proj.sku}</span>
                             )}
                             {schedMins > 0 && (
-                              <span className="pill pill-sm pill-ok tabular">
+                              <span className="pool-meta-ok tabular">
                                 已排 {formatHoursWithUnit(schedMins)}
                               </span>
                             )}
                           </div>
                           {node && (
-                            <div>
-                              <span
-                                className={`pool-card-node tabular ${node.highlight ? '' : 'subtle'}`}
-                              >
-                                <Flag size={10} />
-                                {node.text}
-                              </span>
+                            <div className={`pool-card-footer tabular ${node.highlight ? 'highlight' : ''}`}>
+                              <span className="pool-node-dot" />
+                              <span>{node.text}</span>
                             </div>
                           )}
                         </div>
@@ -1425,18 +1704,37 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       }}
                     >
                       <div className="tl-person-col">
-                        <div className="person-avatar" style={{ background: avatarColor }}>
-                          {avatarChar}
-                        </div>
+                        {(() => {
+                          const capTotal = Math.max(1, windowWorkdayCount * person.dailyCapacityMinutes)
+                          const loadPct = Math.round((pStat.totalWindowMins / capTotal) * 100)
+                          const ringColor =
+                            settings.showOverload && pStat.overloadDays > 0
+                              ? '#e11d48'
+                              : loadPct >= 80
+                                ? '#3080ff'
+                                : '#00c758'
+                          return (
+                            <MiniRing percent={Math.max(8, loadPct)} size={38} strokeWidth={3} color={ringColor}>
+                              <div
+                                className="person-avatar"
+                                style={{ '--avatar-color': avatarColor } as React.CSSProperties}
+                              >
+                                {avatarChar}
+                              </div>
+                            </MiniRing>
+                          )
+                        })()}
                         <div className="person-col-info">
                           <div className="person-cell-name" title={person.name}>
                             {person.name}
                           </div>
                           <div className="person-cell-meta tabular">
-                            <span>日容量 {formatHoursWithUnit(person.dailyCapacityMinutes)}</span>
-                            <span>区间已排 {formatHoursWithUnit(pStat.totalWindowMins)}</span>
+                            <span>
+                              {formatHoursWithUnit(person.dailyCapacityMinutes)}/日 · 已排{' '}
+                              {formatHoursWithUnit(pStat.totalWindowMins)}
+                            </span>
                             {settings.showOverload && pStat.overloadDays > 0 && (
-                              <span style={{ color: 'var(--danger)', fontWeight: 700 }}>
+                              <span className="person-overload-pill">
                                 超负荷 {pStat.overloadDays} 天
                               </span>
                             )}
@@ -1476,19 +1774,20 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           />
                         )}
 
-                        {/* Sparse Daily Load Strip: ONLY renders days with > 0h! */}
+                        {/* Sparse Daily Load Strip: calm at rest, partial/overload always clear */}
                         <div className="tl-load-strip">
                           {pStat.activeLoadCells.map((c) => {
                             const isDanger = settings.showOverload && (!c.isWorkday || c.overMinutes > 0)
-                            const isFull = c.isWorkday && c.totalMinutes >= c.capacityMinutes
+                            const isFull = c.isWorkday && c.totalMinutes >= c.capacityMinutes && !isDanger
+                            const isPartial = c.isWorkday && !isFull && !isDanger
                             const ratio =
                               c.capacityMinutes > 0
                                 ? Math.min(1, c.totalMinutes / c.capacityMinutes)
                                 : 1
                             const barColor = isDanger
-                              ? '#dc2626'
+                              ? '#e11d48'
                               : isFull
-                                ? '#2563eb'
+                                ? 'rgba(24, 24, 27, 0.16)'
                                 : '#10b981'
 
                             return (
@@ -1501,12 +1800,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                       ? 'overload'
                                       : isFull
                                         ? 'full'
-                                        : ''
+                                        : isPartial
+                                          ? 'partial'
+                                          : ''
                                 }`}
                                 style={{ '--i': c.dayIdx } as React.CSSProperties}
                                 title={c.tooltip}
                               >
-                                <span style={{ lineHeight: 1 }}>
+                                <span className="tl-load-label">
                                   {dayWidth >= 52
                                     ? isDanger
                                       ? `${formatHours(c.totalMinutes)}/${formatHours(c.capacityMinutes)}!`
@@ -1632,17 +1933,16 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             return (
                               <div
                                 key={bar.key}
-                                className={`tl-bar tl-var-bar ${density === 'comfortable' ? 'comfortable' : ''} ${isBeingDragged ? 'dragging' : ''} ${isOverdue ? 'overdue' : ''}`}
+                                className={`tl-bar tl-var-bar ${density === 'comfortable' ? 'comfortable' : ''} ${bar.tentative ? 'tentative' : ''} ${isBeingDragged ? 'dragging' : ''} ${isOverdue ? 'overdue' : ''}`}
                                 style={
                                   {
                                     '--i': clampedStart,
                                     '--span': spanDays,
                                     '--lane': bar.laneIndex,
-                                    borderLeftColor: bar.project.color,
-                                    backgroundColor: hexToRgba(bar.project.color, 0.14)
+                                    '--bar-color': bar.project.color
                                   } as React.CSSProperties
                                 }
-                                title={`${bar.project.name}${bar.note ? ` · ${bar.note}` : ''}\n${person.name}：${bar.startDate} ~ ${bar.endDate}（${formatHoursWithUnit(bar.totalMinutes)}）${bar.project.deadlineDate ? `\n截止日：${bar.project.deadlineDate}` : ''}${projGapMins > 0 ? `\n项目尚缺：${formatHoursWithUnit(projGapMins)}` : ''}`}
+                                title={`${bar.tentative ? '[预估占位] ' : ''}${bar.project.name}${bar.note ? ` · ${bar.note}` : ''}\n${person.name}：${bar.startDate} ~ ${bar.endDate}（${formatHoursWithUnit(bar.totalMinutes)}）${bar.project.deadlineDate ? `\n截止日：${bar.project.deadlineDate}` : ''}${projGapMins > 0 ? `\n项目尚缺：${formatHoursWithUnit(projGapMins)}` : ''}`}
                                 onPointerDown={(e) => {
                                   if (e.button !== 0) return
                                   if ((e.target as HTMLElement).closest('.tl-bar-collab-btn')) return
@@ -1675,6 +1975,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                   }}
                                 />
 
+                                <span className="tl-bar-accent" aria-hidden="true" />
+
                                 {cover && widthPx >= 64 && (
                                   <img
                                     src={getThumbnailUrl(cover.filename)}
@@ -1694,6 +1996,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                 <div className="tl-bar-content">
                                   <div className="tl-bar-caption">
                                     <div className="tl-bar-line1">
+                                      {bar.tentative && (
+                                        <span className="tl-bar-tentative-tag">预估</span>
+                                      )}
                                       <span className="tl-bar-name">{bar.project.name}</span>
                                       {bar.note && widthPx >= 110 && (
                                         <span className="tl-bar-note-tag">{bar.note}</span>
@@ -1742,6 +2047,17 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                 )}
 
                                 <div className="tl-bar-actions">
+                                  {widthPx >= 75 && (
+                                    <button
+                                      type="button"
+                                      className="tl-bar-collab-btn"
+                                      title={bar.tentative ? '转为正式确认排期' : '标为预估占位（灰显）'}
+                                      onClick={(e) => handleToggleBarTentative(bar, e)}
+                                    >
+                                      {bar.tentative ? '转正式' : '预估'}
+                                    </button>
+                                  )}
+
                                   {widthPx >= 95 && (
                                     <button
                                       type="button"
@@ -1829,21 +2145,15 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           : 100
                       const over = settings.showOverload && c.totalMinutes > c.capacityMinutes
                       const free = Math.max(0, c.capacityMinutes - c.totalMinutes)
+                      const level = over ? 'over' : pct >= 90 ? 'full' : 'calm'
                       return (
                         <div
                           key={c.dayIdx}
-                          className={`tl-team-cell tl-var-pos-day tabular ${over ? 'over' : ''}`}
+                          className={`tl-team-cell tl-var-pos-day tabular ${level}`}
                           style={{ '--i': c.dayIdx } as React.CSSProperties}
                           title={`${c.date} 团队总已排：${formatHoursWithUnit(c.totalMinutes)} / ${formatHoursWithUnit(c.capacityMinutes)}${free > 0 ? `（尚余空闲 ${formatHoursWithUnit(free)}）` : ''}`}
                         >
-                          <div
-                            className="tl-team-bar-fill"
-                            style={{
-                              height: `${Math.max(12, pct)}%`,
-                              background: over ? '#ef4444' : pct >= 90 ? '#2563eb' : '#10b981'
-                            }}
-                          />
-                          <span className="tl-team-cell-text">
+                          <span className="tl-team-pill">
                             {dayWidth >= 46
                               ? `${formatHours(c.totalMinutes)}/${formatHours(c.capacityMinutes)}`
                               : dayWidth >= 28
@@ -1893,7 +2203,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           : 100
                       const cover = proj.images[0]
                       const statusTone = getStatusTone(proj.status)
-                      const node = getPoolReviewBadge(proj)
+                      const node = getPoolReviewBadge(proj, today)
                       const pMap = participantsByProject.get(proj.id)
                       const memberTags = pMap
                         ? Array.from(pMap.entries()).map(([pid, mins]) => ({
@@ -1907,7 +2217,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                         <div
                           key={proj.id}
                           className="deck-card"
-                          style={{ borderTopColor: proj.color }}
                           onClick={() => onOpenProject(proj)}
                         >
                           <div className="deck-card-top">
@@ -1922,31 +2231,29 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             ) : (
                               <div
                                 className="deck-card-thumb placeholder"
-                                style={{ background: hexToRgba(proj.color, 0.14), color: proj.color }}
+                                style={{ '--card-color': proj.color } as React.CSSProperties}
                               >
                                 {proj.grade || proj.ip.slice(0, 2) || '项'}
                               </div>
                             )}
-                            <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="deck-card-heading">
                               <div className="deck-card-title" title={proj.name}>
                                 {proj.name}
                               </div>
-                              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
+                              <div className="deck-card-sub">
                                 {proj.status && (
                                   <span
-                                    className="pill pill-sm"
+                                    className="soft-tag"
                                     style={{
                                       background: statusTone.bg,
-                                      color: statusTone.color,
-                                      borderColor: statusTone.border
+                                      color: statusTone.color
                                     }}
                                   >
                                     {proj.status}
                                   </span>
                                 )}
                                 {node && (
-                                  <span className="pill pill-sm pill-warn tabular">
-                                    <Flag size={9} />
+                                  <span className={`deck-node-text tabular ${node.highlight ? 'highlight' : ''}`}>
                                     {node.text}
                                   </span>
                                 )}
@@ -1955,19 +2262,25 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           </div>
 
                           <div className="deck-card-progress tabular">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-                              <span>
-                                已排 <strong>{formatHoursWithUnit(sched)}</strong> /{' '}
-                                {proj.plannedMinutes > 0
-                                  ? formatHoursWithUnit(proj.plannedMinutes)
-                                  : '待定'}
-                              </span>
-                              {gap > 0 ? (
-                                <span style={{ color: 'var(--warn)', fontWeight: 700 }}>
-                                  缺 {formatHoursWithUnit(gap)}
+                            <div className="deck-progress-head">
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                                <MiniRing
+                                  percent={pct}
+                                  size={24}
+                                  strokeWidth={3}
+                                  color={gap > 0 ? '#ff8b1a' : proj.color}
+                                />
+                                <span className="deck-hours-summary">
+                                  <strong>{formatHoursWithUnit(sched)}</strong>
+                                  <span className="deck-hours-total">
+                                    {' '}/ {proj.plannedMinutes > 0 ? formatHoursWithUnit(proj.plannedMinutes) : '待定'}
+                                  </span>
                                 </span>
+                              </div>
+                              {gap > 0 ? (
+                                <span className="deck-status-gap">缺 {formatHoursWithUnit(gap)}</span>
                               ) : (
-                                <span style={{ color: 'var(--success)', fontWeight: 600 }}>已排满</span>
+                                <span className="deck-status-ok">已排满</span>
                               )}
                             </div>
                             <div className="deck-progress-track">
@@ -1975,33 +2288,62 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                 className="deck-progress-bar"
                                 style={{
                                   width: `${pct}%`,
-                                  background: gap > 0 ? '#f59e0b' : proj.color
+                                  background: gap > 0 ? '#ff8b1a' : proj.color
                                 }}
                               />
                             </div>
                           </div>
 
-                          <div className="deck-card-members">
-                            {memberTags.map((m) => (
-                              <span key={m.pid} className="pill pill-sm pill-muted tabular">
-                                {m.name} {formatHoursWithUnit(m.mins)}
-                              </span>
-                            ))}
-                          </div>
+                          {memberTags.length > 0 && (
+                            <div className="deck-card-members">
+                              {memberTags.map((m) => (
+                                <span key={m.pid} className="deck-member-chip tabular">
+                                  <span className="deck-member-name">{m.name}</span>
+                                  <span className="deck-member-hrs">{formatHoursWithUnit(m.mins)}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )
                     })
                   )}
                   </div>
                   </section>
-                  <section className="schedule-nodes"><h3>后续节点 <small>{upcomingNodes.length}</small></h3>
+                  <section className="schedule-nodes">
+                    <h3>后续节点 <small>{upcomingNodes.length}</small></h3>
                     {upcomingNodes.length === 0 && <p className="field-hint">当前范围暂无后续节点。</p>}
-                    {upcomingNodes.map(({ project, date, label }) => (
-                      <button type="button" key={JSON.stringify([project.id, date, label])}
-                        onClick={() => onOpenProject(project)} title={project.name}>
-                        <time dateTime={date}>{date}</time><b>{label}</b><span>{project.name}</span>
-                      </button>
-                    ))}
+                    <div className="node-timeline-list">
+                      {upcomingNodes.map(({ project, date, label }) => {
+                        const daysLeft = isValidDateStr(date) ? diffDays(today, date) : 999
+                        const dotTone = label.includes('截止')
+                          ? 'danger'
+                          : label.includes('送审')
+                            ? 'warn'
+                            : 'info'
+                        const countdownText =
+                          daysLeft === 0 ? '今天' : daysLeft > 0 && daysLeft <= 30 ? `${daysLeft}天` : ''
+                        return (
+                          <button
+                            type="button"
+                            key={JSON.stringify([project.id, date, label])}
+                            className="node-timeline-row"
+                            onClick={() => onOpenProject(project)}
+                            title={`${date} ${label} · ${project.name}`}
+                          >
+                            <span className={`node-rail-dot ${dotTone}`} aria-hidden="true" />
+                            <time dateTime={date}>{isValidDateStr(date) ? formatShortMonthDay(date) : date}</time>
+                            <b className={`node-tag ${dotTone}`}>{label}</b>
+                            <span className="node-proj-name">{project.name}</span>
+                            {countdownText && (
+                              <em className={`node-countdown tabular ${daysLeft <= 7 ? 'soon' : ''}`}>
+                                {countdownText}
+                              </em>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
                   </section>
                 </div>
               )}
@@ -2155,6 +2497,16 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 </button>
               ))}
             </div>
+            <label className="tentative-check-row">
+              <input
+                type="checkbox"
+                checked={quickCollab.tentative}
+                onChange={(e) =>
+                  setQuickCollab((prev) => (prev ? { ...prev, tentative: e.target.checked } : null))
+                }
+              />
+              <span>预估占位（灰显，如品牌方预计反馈）</span>
+            </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
               <button type="button" className="btn btn-sm" onClick={() => setQuickCollab(null)}>
                 取消

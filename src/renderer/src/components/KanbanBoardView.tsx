@@ -2,7 +2,13 @@ import React, { useMemo, useState } from 'react'
 import { Flag, Users } from 'lucide-react'
 import { formatHoursWithUnit } from '@shared/scheduler'
 import type { Allocation, Person, Project, SaveProjectPayload } from '@shared/types'
-import { getGradeTone, getStatusTone, getThumbnailUrl } from '../utils/projectMeta'
+import {
+  collectModelGroups,
+  getGradeTone,
+  getStatusTone,
+  getThumbnailUrl,
+  shortModelGroupLabel
+} from '../utils/projectMeta'
 import { getPoolReviewBadge } from './TimelineView'
 
 interface KanbanBoardViewProps {
@@ -72,6 +78,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
 }) => {
   const [keyword, setKeyword] = useState('')
   const [ipFilter, setIpFilter] = useState('')
+  const [groupFilter, setGroupFilter] = useState('')
   const [dragProjId, setDragProjId] = useState<string | null>(null)
   const [hoverColId, setHoverColId] = useState<string | null>(null)
 
@@ -96,17 +103,20 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
     [projects]
   )
 
+  const allGroups = useMemo(() => collectModelGroups(projects), [projects])
+
   const filteredProjects = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
     return projects.filter((p) => {
       if (ipFilter && p.ip !== ipFilter) return false
+      if (groupFilter && p.modelGroup !== groupFilter) return false
       if (kw) {
-        const hay = `${p.name} ${p.ip} ${p.code} ${p.sku} ${p.status}`.toLowerCase()
+        const hay = `${p.name} ${p.ip} ${p.code} ${p.sku} ${p.status} ${p.modelGroup}`.toLowerCase()
         if (!hay.includes(kw)) return false
       }
       return true
     })
-  }, [projects, keyword, ipFilter])
+  }, [projects, keyword, ipFilter, groupFilter])
 
   const handleDropOnColumn = (col: KanbanColumnDef) => {
     const pid = dragProjId
@@ -121,7 +131,8 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
       personId: a.personId,
       date: a.date,
       minutes: a.minutes,
-      note: a.note ?? ''
+      note: a.note ?? '',
+      tentative: Boolean(a.tentative)
     }))
     const base: SaveProjectPayload = {
       id: proj.id,
@@ -149,6 +160,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
       illustrator: proj.illustrator,
       projectManager: proj.projectManager,
       licensor: proj.licensor,
+      modelGroup: proj.modelGroup,
       images: proj.images,
       allocations: projAllocs
     }
@@ -172,6 +184,20 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
+          {allGroups.length > 0 && (
+            <select
+              className="select select-sm"
+              value={groupFilter}
+              onChange={(e) => setGroupFilter(e.target.value)}
+            >
+              <option value="">全部模型组</option>
+              {allGroups.map((g) => (
+                <option key={g} value={g}>
+                  {shortModelGroupLabel(g)}
+                </option>
+              ))}
+            </select>
+          )}
           {allIps.length > 0 && (
             <select
               className="select select-sm"
@@ -208,8 +234,11 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
                 handleDropOnColumn(col)
               }}
             >
-              <div className="kanban-col-head" style={{ borderTopColor: col.accent }}>
-                <span className="kanban-col-title">{col.title}</span>
+              <div className="kanban-col-head">
+                <span className="kanban-col-title">
+                  <span className="kanban-col-dot" style={{ background: col.accent }} />
+                  {col.title}
+                </span>
                 <span className="count-pill tabular">{items.length}</span>
               </div>
 
@@ -233,8 +262,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
                   return (
                     <div
                       key={proj.id}
-                      className="kanban-card"
-                      style={{ borderLeftColor: proj.color }}
+                      className={`kanban-card ${dragProjId === proj.id ? 'dragging' : ''}`}
                       draggable
                       onDragStart={() => setDragProjId(proj.id)}
                       onDragEnd={() => {
@@ -253,7 +281,10 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
                           draggable={false}
                         />
                       )}
-                      <div className="kanban-card-title">{proj.name}</div>
+                      <div className="kanban-card-head">
+                        <span className="pool-card-dot" style={{ background: proj.color }} />
+                        <div className="kanban-card-title">{proj.name}</div>
+                      </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                         {proj.grade && (
                           <span

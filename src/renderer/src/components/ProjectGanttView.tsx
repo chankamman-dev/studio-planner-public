@@ -11,7 +11,8 @@ import {
 import { formatHoursWithUnit } from '@shared/scheduler'
 import { buildTimelineDates, diffDays } from '@shared/timeline'
 import { Allocation, AppSettings, Person, Project, PROJECT_STATUS_OPTIONS } from '@shared/types'
-import { getGradeTone, getStatusTone, getThumbnailUrl, hexToRgba } from '../utils/projectMeta'
+import { getGradeTone, getStatusTone, getThumbnailUrl } from '../utils/projectMeta'
+import { useSlidingIndicator } from '../utils/useSlidingIndicator'
 
 interface ProjectGanttViewProps {
   people: Person[]
@@ -40,6 +41,7 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('')
   const [keyword, setKeyword] = useState<string>('')
   const scrollerRef = useRef<HTMLDivElement | null>(null)
+  const ganttZoomSlider = useSlidingIndicator(dayWidth)
 
   const dates = useMemo(() => buildTimelineDates(timelineStart, TOTAL_DAYS), [timelineStart])
   const totalTrackWidth = dates.length * dayWidth
@@ -95,26 +97,41 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
       .map((proj) => {
         const list = allocsByProject.get(proj.id) ?? []
         const scheduledMins = list.reduce((s, a) => s + a.minutes, 0)
-        const byPerson = new Map<string, { start: string; end: string; mins: number }>()
+        const byPerson = new Map<
+          string,
+          { start: string; end: string; mins: number; tentativeCount: number; totalCount: number }
+        >()
         for (const a of list) {
           const cur = byPerson.get(a.personId)
           if (!cur) {
-            byPerson.set(a.personId, { start: a.date, end: a.date, mins: a.minutes })
+            byPerson.set(a.personId, {
+              start: a.date,
+              end: a.date,
+              mins: a.minutes,
+              tentativeCount: a.tentative ? 1 : 0,
+              totalCount: 1
+            })
           } else {
             if (a.date < cur.start) cur.start = a.date
             if (a.date > cur.end) cur.end = a.date
             cur.mins += a.minutes
+            cur.totalCount += 1
+            if (a.tentative) cur.tentativeCount += 1
           }
         }
         const memberSpans = Array.from(byPerson.entries()).map(([pid, info]) => ({
           personId: pid,
           name: peopleById.get(pid)?.name ?? '未知',
-          ...info
+          start: info.start,
+          end: info.end,
+          mins: info.mins,
+          tentative: info.totalCount > 0 && info.tentativeCount === info.totalCount
         }))
+        const allTentative = list.length > 0 && list.every((a) => Boolean(a.tentative))
         const sortedDates = list.map((a) => a.date).sort()
         const spanStart = proj.startDate || sortedDates[0] || ''
         const spanEnd = proj.endDate || sortedDates[sortedDates.length - 1] || ''
-        return { proj, scheduledMins, memberSpans, spanStart, spanEnd }
+        return { proj, scheduledMins, memberSpans, spanStart, spanEnd, allTentative }
       })
       .filter((r) => {
         if (onlyScheduled && r.scheduledMins === 0 && !r.proj.deadlineDate) return false
@@ -140,37 +157,50 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
     <>
       <div className="toolbar">
         <div className="toolbar-group">
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setTimelineStart((s) => addDays(s, -21))}
-          >
-            <ChevronLeft size={14} />
-            更早
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              const s = addDays(getWeekStartMonday(today), -14)
-              setTimelineStart(s)
-              requestAnimationFrame(() => {
-                if (scrollerRef.current) scrollerRef.current.scrollLeft = Math.max(0, 12 * dayWidth)
-              })
-            }}
-          >
-            今天
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setTimelineStart((s) => addDays(s, 21))}
-          >
-            更晚
-            <ChevronRight size={14} />
-          </button>
+          <div className="bui-btn-group">
+            <button
+              type="button"
+              className="bui-group-btn"
+              onClick={() => setTimelineStart((s) => addDays(s, -21))}
+            >
+              <ChevronLeft size={14} />
+              更早
+            </button>
+            <button
+              type="button"
+              className="bui-group-btn"
+              onClick={() => {
+                const s = addDays(getWeekStartMonday(today), -14)
+                setTimelineStart(s)
+                requestAnimationFrame(() => {
+                  if (scrollerRef.current) scrollerRef.current.scrollLeft = Math.max(0, 12 * dayWidth)
+                })
+              }}
+            >
+              今天
+            </button>
+            <button
+              type="button"
+              className="bui-group-btn"
+              onClick={() => setTimelineStart((s) => addDays(s, 21))}
+            >
+              更晚
+              <ChevronRight size={14} />
+            </button>
+          </div>
 
-          <div className="segmented">
+          <div ref={ganttZoomSlider.containerRef} className="segmented has-slider">
+            {ganttZoomSlider.indicator.ready && (
+              <span
+                className="sliding-thumb"
+                style={{
+                  transform: `translate3d(${ganttZoomSlider.indicator.left}px, ${ganttZoomSlider.indicator.top}px, 0)`,
+                  width: ganttZoomSlider.indicator.width,
+                  height: ganttZoomSlider.indicator.height
+                }}
+                aria-hidden="true"
+              />
+            )}
             {[
               { label: '双周', w: 54 },
               { label: '月', w: 30 },
@@ -274,7 +304,7 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
               </div>
             </div>
 
-            {rows.map(({ proj, scheduledMins, memberSpans, spanStart, spanEnd }) => {
+            {rows.map(({ proj, scheduledMins, memberSpans, spanStart, spanEnd, allTentative }) => {
               const cover = proj.images[0]
               const statusTone = getStatusTone(proj.status)
               const gradeTone = getGradeTone(proj.grade)
@@ -379,15 +409,15 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                       const width = Math.max(24, (ce - cs + 1) * dayWidth - 4)
                       return (
                         <div
-                          className="pg-main-bar"
+                          className={`pg-main-bar ${allTentative ? 'tentative' : ''}`}
                           style={{
                             left,
                             width,
                             top: 8,
-                            borderLeftColor: proj.color,
-                            background: hexToRgba(proj.color, 0.16)
-                          }}
+                            '--bar-color': proj.color
+                          } as React.CSSProperties}
                         >
+                          <span className="pg-bar-dot" aria-hidden="true" />
                           <span className="tabular" style={{ fontWeight: 700, fontSize: 11 }}>
                             {formatShortMonthDay(spanStart)} ~ {formatShortMonthDay(spanEnd)}
                           </span>
@@ -411,13 +441,13 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                       return (
                         <div
                           key={ms.personId}
-                          className="pg-sub-bar tabular"
+                          className={`pg-sub-bar tabular ${ms.tentative ? 'tentative' : ''}`}
                           style={{
                             left: cs * dayWidth + 2,
                             width: Math.max(20, (ce - cs + 1) * dayWidth - 4),
                             top: 34 + idx * 20,
-                            background: hexToRgba(proj.color, 0.28)
-                          }}
+                            '--bar-color': proj.color
+                          } as React.CSSProperties}
                         >
                           {ms.name} · {formatHoursWithUnit(ms.mins)}
                         </div>

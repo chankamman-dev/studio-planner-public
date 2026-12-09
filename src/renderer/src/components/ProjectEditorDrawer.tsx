@@ -1,18 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  CalendarClock,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Flag,
   ImagePlus,
   Minus,
   Plus,
-  Sparkles,
   Trash2,
   UserPlus,
-  Users,
   X
 } from 'lucide-react'
 import { isValidHexColor, pickStableColor, PROJECT_COLOR_PALETTE } from '@shared/colors'
@@ -70,6 +65,7 @@ interface DraftRow {
   date: string
   hoursText: string
   note: string
+  tentative: boolean
 }
 
 function fileToDataUrl(file: File): Promise<string> {
@@ -146,6 +142,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
   const [illustrator, setIllustrator] = useState(editingProject?.illustrator ?? '')
   const [projectManager, setProjectManager] = useState(editingProject?.projectManager ?? '')
   const [licensor, setLicensor] = useState(editingProject?.licensor ?? '')
+  const [modelGroup, setModelGroup] = useState(editingProject?.modelGroup ?? '')
   const [metaExpanded, setMetaExpanded] = useState<boolean>(false)
   const [dailyExpanded, setDailyExpanded] = useState<boolean>(Boolean(focusDate))
 
@@ -171,7 +168,8 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
         personId: a.personId,
         date: a.date,
         hoursText: formatHours(a.minutes),
-        note: a.note ?? ''
+        note: a.note ?? '',
+        tentative: Boolean(a.tentative)
       }))
   })
 
@@ -184,6 +182,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
   const [collabHoursText, setCollabHoursText] = useState<string>('40')
   const [collabStartDate, setCollabStartDate] = useState<string>(defaultStart || today)
   const [collabNote, setCollabNote] = useState<string>('')
+  const [collabTentative, setCollabTentative] = useState<boolean>(false)
   const [collabNotice, setCollabNotice] = useState<{ kind: 'info' | 'warn'; text: string } | null>(
     null
   )
@@ -308,14 +307,22 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
   const participantCards = useMemo(() => {
     const map = new Map<
       string,
-      { personId: string; minutes: number; dates: string[] }
+      { personId: string; minutes: number; dates: string[]; tentativeCount: number; totalCount: number }
     >()
     for (const r of rows) {
       const mins = hoursToMinutes(Number(r.hoursText))
       if (!mins || mins <= 0) continue
-      const cur = map.get(r.personId) ?? { personId: r.personId, minutes: 0, dates: [] }
+      const cur = map.get(r.personId) ?? {
+        personId: r.personId,
+        minutes: 0,
+        dates: [],
+        tentativeCount: 0,
+        totalCount: 0
+      }
       cur.minutes += mins
       cur.dates.push(r.date)
+      cur.totalCount += 1
+      if (r.tentative) cur.tentativeCount += 1
       map.set(r.personId, cur)
     }
     return Array.from(map.values())
@@ -329,7 +336,8 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
           dayCount: sorted.length,
           firstDate: sorted[0] ?? '',
           lastDate: sorted[sorted.length - 1] ?? '',
-          isLead: entry.personId === ownerId
+          isLead: entry.personId === ownerId,
+          allTentative: entry.totalCount > 0 && entry.tentativeCount === entry.totalCount
         }
       })
       .sort((a, b) => (a.isLead ? -1 : b.isLead ? 1 : b.minutes - a.minutes))
@@ -367,7 +375,8 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
         personId: row.personId,
         date: row.date,
         minutes: mins,
-        note: row.note
+        note: row.note,
+        tentative: row.tentative
       })
     }
 
@@ -397,6 +406,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
       illustrator,
       projectManager,
       licensor,
+      modelGroup,
       images,
       allocations: draftAllocations
     }
@@ -443,6 +453,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
     illustrator,
     projectManager,
     licensor,
+    modelGroup,
     images,
     rows,
     people,
@@ -516,9 +527,22 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
 
     let newPersonRows: DraftRow[]
     try {
-      newPersonRows = scheduleNewStage(person, effectiveStart, targetMins, collabNote, rows,
-        allocations.filter(a => a.projectId !== editingProject?.id), settings.workdays
-      ).map(a => ({ personId: person.id, date: a.date, hoursText: formatHours(a.minutes), note: a.note ?? '' }))
+      newPersonRows = scheduleNewStage(
+        person,
+        effectiveStart,
+        targetMins,
+        collabNote,
+        rows,
+        allocations.filter((a) => a.projectId !== editingProject?.id),
+        settings.workdays,
+        collabTentative
+      ).map((a) => ({
+        personId: person.id,
+        date: a.date,
+        hoursText: formatHours(a.minutes),
+        note: a.note ?? '',
+        tentative: Boolean(a.tentative)
+      }))
     } catch (error) {
       setCollabNotice({ kind: 'warn', text: (error as Error).message })
       return
@@ -626,7 +650,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
     if (!endDate || addDate > endDate) setEndDate(addDate)
 
     setRows((prev) =>
-      [...prev, { personId: addPersonId, date: addDate, hoursText: formatHours(mins), note: '' }].sort(
+      [...prev, { personId: addPersonId, date: addDate, hoursText: formatHours(mins), note: '', tentative: false }].sort(
         (a, b) =>
           a.date !== b.date
             ? a.date < b.date
@@ -745,16 +769,14 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
     >
       <div className="drawer" role="dialog" aria-modal="true">
         <div className="panel-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="color-dot" style={{ background: color, width: 12, height: 12 }} />
-            <h3 className="panel-title">
-              {editingProject ? '编辑项目与多人排期' : '新建项目'}
-            </h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <span
+              className="color-dot"
+              style={{ background: color, width: 11, height: 11, borderRadius: 99 }}
+            />
+            <h3 className="panel-title">{editingProject ? '编辑项目' : '新建项目'}</h3>
             {participantCards.length > 1 && (
-              <span className="pill pill-ok">
-                <Users size={11} />
-                {participantCards.length} 人协作
-              </span>
+              <span className="pill pill-sm pill-ok">{participantCards.length} 人协作</span>
             )}
           </div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} title="关闭 (Esc)">
@@ -763,119 +785,143 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
         </div>
 
         <div className="panel-body">
-          {/* 1. Core Identity */}
-          <div className="field">
-            <label className="field-label">项目名称 *</label>
-            <input
-              type="text"
-              className="input"
-              placeholder="例如：森系盲盒系列第一弹：林间物语"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value)
-                setSubmitError(null)
-              }}
-              autoFocus={!editingProject}
-            />
+          {/* 1. Core Identity + Compact Color Dots */}
+          <div className="drawer-identity-block">
+            <div className="field">
+              <div className="drawer-name-head">
+                <label className="field-label">项目名称 *</label>
+                <div className="color-swatches" aria-label="排期条配色">
+                  {PROJECT_COLOR_PALETTE.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`color-swatch ${color.toLowerCase() === hex.toLowerCase() ? 'selected' : ''}`}
+                      style={{ background: hex }}
+                      onClick={() => setColor(hex)}
+                      title={`排期条颜色 ${hex}`}
+                    />
+                  ))}
+                </div>
+              </div>
+              <input
+                type="text"
+                className="input"
+                placeholder="输入项目名称..."
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value)
+                  setSubmitError(null)
+                }}
+                autoFocus={!editingProject}
+              />
+            </div>
+
+            <div className="form-grid-3">
+              <div className="field">
+                <label className="field-label">负责人 *</label>
+                <select
+                  className="select select-sm"
+                  value={ownerId}
+                  onChange={(e) => handleOwnerChange(e.target.value)}
+                >
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({formatHoursWithUnit(p.dailyCapacityMinutes)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label className="field-label">进度</label>
+                <select
+                  className="select select-sm"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                >
+                  <option value="">未设置</option>
+                  {PROJECT_STATUS_OPTIONS.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label className="field-label">等级</label>
+                <select
+                  className="select select-sm"
+                  value={grade}
+                  onChange={(e) => setGrade(e.target.value)}
+                >
+                  <option value="">未分级</option>
+                  {PROJECT_GRADE_OPTIONS.map((g) => (
+                    <option key={g} value={g}>
+                      {g} 级
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           </div>
 
-          <div className="form-grid-3">
-            <div className="field">
-              <label className="field-label">主负责人 *</label>
-              <select
-                className="select"
-                value={ownerId}
-                onChange={(e) => handleOwnerChange(e.target.value)}
-              >
-                {people.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({formatHoursWithUnit(p.dailyCapacityMinutes)})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label className="field-label">项目进度</label>
-              <select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
-                <option value="">未设置</option>
-                {PROJECT_STATUS_OPTIONS.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label className="field-label">项目等级</label>
-              <select className="select" value={grade} onChange={(e) => setGrade(e.target.value)}>
-                <option value="">未分级</option>
-                {PROJECT_GRADE_OPTIONS.map((g) => (
-                  <option key={g} value={g}>
-                    {g} 级
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* 2. Objective Workload (SKU x Per-SKU Hours) & Independent Deadline / Milestones */}
+          {/* 2. Unified Workload, Dates, Compact Progress Bar & Milestones */}
           <div className="drawer-section">
             <div className="drawer-section-head">
-              <span className="drawer-section-title">
-                <CalendarClock size={14} />
-                客观工作量与项目截止节点
-              </span>
+              <span className="drawer-section-title">工时与周期</span>
               <div className="preset-chips">
-                {SKU_HOURS_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    className={`preset-chip ${Number(hoursPerSkuText) === preset.hours ? 'active' : ''}`}
-                    onClick={() => applySkuFormula(skuCountText || '1', String(preset.hours))}
-                    title={`套用单款 ${preset.hours}h`}
-                  >
-                    {preset.label} {preset.hours}h
-                  </button>
-                ))}
+                {SKU_HOURS_PRESETS.map((preset) => {
+                  const shortLabel = preset.label.split('/')[0]
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      className={`preset-chip ${Number(hoursPerSkuText) === preset.hours ? 'active' : ''}`}
+                      onClick={() => applySkuFormula(skuCountText || '1', String(preset.hours))}
+                      title={`${preset.label}：单款 ${preset.hours}h`}
+                    >
+                      {shortLabel} {preset.hours}h
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
             <div className="form-grid-3">
               <div className="field">
-                <label className="field-label">SKU 款数</label>
+                <label className="field-label">款数</label>
                 <input
                   type="number"
                   className="input input-sm tabular"
                   min="0"
                   step="1"
-                  placeholder="如 9"
+                  placeholder="0"
                   value={skuCountText}
                   onChange={(e) => applySkuFormula(e.target.value, hoursPerSkuText)}
                 />
               </div>
               <div className="field">
-                <label className="field-label">单款标准工时 (h)</label>
+                <label className="field-label">单款工时 (h)</label>
                 <input
                   type="number"
                   className="input input-sm tabular"
                   min="0"
                   step="0.5"
-                  placeholder="如 40 (5天)"
+                  placeholder="40"
                   value={hoursPerSkuText}
                   onChange={(e) => applySkuFormula(skuCountText, e.target.value)}
                 />
               </div>
               <div className="field">
-                <label className="field-label">客观需求总工时 (h)</label>
+                <label className="field-label">总工时 (h)</label>
                 <input
                   type="number"
                   className="input input-sm tabular"
-                  style={{ fontWeight: 700 }}
+                  style={{ fontWeight: 600 }}
                   step="0.5"
                   min="0.5"
-                  placeholder="待定或自动算"
+                  placeholder="待定"
                   value={plannedHoursText}
                   onChange={(e) => {
                     setPlannedHoursText(e.target.value)
@@ -887,18 +933,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
 
             <div className="form-grid-3">
               <div className="field">
-                <label className="field-label" style={{ color: '#b91c1c' }}>
-                  项目截止日 (硬红线)
-                </label>
-                <input
-                  type="date"
-                  className="input input-sm tabular"
-                  value={deadlineDate}
-                  onChange={(e) => setDeadlineDate(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label className="field-label">排期开始日期</label>
+                <label className="field-label">开始日期</label>
                 <input
                   type="date"
                   className="input input-sm tabular"
@@ -910,7 +945,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                 />
               </div>
               <div className="field">
-                <label className="field-label">排期结束日期</label>
+                <label className="field-label">结束日期</label>
                 <input
                   type="date"
                   className="input input-sm tabular"
@@ -921,29 +956,95 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                   }}
                 />
               </div>
+              <div className="field">
+                <label className="field-label">截止日期</label>
+                <input
+                  type="date"
+                  className="input input-sm tabular"
+                  value={deadlineDate}
+                  onChange={(e) => setDeadlineDate(e.target.value)}
+                />
+              </div>
             </div>
 
-            {/* Milestones */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 6,
-                  flexWrap: 'wrap'
-                }}
-              >
-                <span className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <Flag size={12} />
-                  送审 / 关键节点（将显示在左侧排期池）
-                </span>
+            {/* Compact Single-Card Progress & Feasibility Summary */}
+            <div className="drawer-kpi-bar tabular">
+              <div className="drawer-kpi-top">
+                <div className="drawer-kpi-main">
+                  <span className="drawer-kpi-lbl">已排</span>
+                  <strong className="drawer-kpi-num">{formatHoursWithUnit(scheduledMins)}</strong>
+                  <span className="drawer-kpi-den">
+                    / {plannedMins > 0 ? formatHoursWithUnit(plannedMins) : '待定'}
+                  </span>
+                </div>
+
+                <div className="drawer-kpi-badges">
+                  {isOverPlanned ? (
+                    <span className="pill pill-sm pill-danger">
+                      超排 {formatHoursWithUnit(scheduledMins - plannedMins)}
+                    </span>
+                  ) : plannedMins > 0 && unscheduledMins > 0 ? (
+                    <>
+                      <span className="pill pill-sm pill-warn">
+                        缺 {formatHoursWithUnit(unscheduledMins)}
+                        {feasibility.unscheduledSkus !== null
+                          ? ` · ≈${feasibility.unscheduledSkus}款`
+                          : ` · ${feasibility.unscheduledPersonDays}天`}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-primary"
+                        onClick={openAddCollaboratorWithGap}
+                      >
+                        + 补齐缺口
+                      </button>
+                    </>
+                  ) : plannedMins > 0 ? (
+                    <span className="pill pill-sm pill-ok">
+                      已排满
+                      {feasibility.latestScheduledDate
+                        ? ` · ${formatShortMonthDay(feasibility.latestScheduledDate)} 完`
+                        : ''}
+                    </span>
+                  ) : null}
+
+                  {feasibility.overdueWorkdays > 0 && (
+                    <span className="pill pill-sm pill-danger">
+                      超截止 {feasibility.overdueWorkdays} 天
+                      {feasibility.minPeopleNeeded > 1 ? ` · 建议≥${feasibility.minPeopleNeeded}人` : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {plannedMins > 0 && (
+                <div className="deck-progress-track">
+                  <div
+                    className="deck-progress-bar"
+                    style={{
+                      width: `${Math.min(100, Math.round((scheduledMins / plannedMins) * 100))}%`,
+                      background:
+                        isOverPlanned || feasibility.overdueWorkdays > 0
+                          ? '#e11d48'
+                          : unscheduledMins > 0
+                            ? '#ff8b1a'
+                            : '#00c758'
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Compact Milestones */}
+            <div className="drawer-milestones-block">
+              <div className="drawer-section-head">
+                <span className="field-label">关键节点</span>
                 <div className="preset-chips">
                   {['R1送审', 'R2送审', '红蜡下放'].map((lbl) => (
                     <button
                       key={lbl}
                       type="button"
-                      className="preset-chip"
+                      className={`preset-chip ${newMilestoneLabel === lbl ? 'active' : ''}`}
                       onClick={() => setNewMilestoneLabel(lbl)}
                     >
                       + {lbl}
@@ -969,18 +1070,19 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                   ))}
                 </div>
               )}
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <div className="drawer-milestone-form">
                 <input
                   type="text"
                   className="input input-sm"
-                  style={{ flex: 1 }}
-                  placeholder="节点名（如 R1送审）"
+                  style={{ flex: 1, minWidth: 0 }}
+                  placeholder="节点名称（如 R1送审）"
                   value={newMilestoneLabel}
                   onChange={(e) => setNewMilestoneLabel(e.target.value)}
                 />
                 <input
                   type="date"
                   className="input input-sm tabular"
+                  style={{ width: 136 }}
                   value={newMilestoneDate}
                   onChange={(e) => setNewMilestoneDate(e.target.value)}
                 />
@@ -990,140 +1092,18 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                   disabled={!newMilestoneLabel.trim() || !isValidDateStr(newMilestoneDate)}
                   onClick={handleAddMilestone}
                 >
-                  + 节点
+                  添加
                 </button>
               </div>
             </div>
           </div>
 
-          {/* 3. Live KPI Strip + Objective Feasibility Assessment Banner */}
-          <div className="kpi-strip tabular">
-            <div className="kpi-box">
-              <div className="kpi-label">
-                客观需求{skuCountNum > 0 && hoursPerSkuNum > 0 ? ` (${skuCountNum}款×${hoursPerSkuNum}h)` : ''}
-              </div>
-              <div className="kpi-value">
-                {plannedMins > 0 ? formatHoursWithUnit(plannedMins) : '待定'}
-              </div>
-            </div>
-            <div className="kpi-box">
-              <div className="kpi-label">已排工时（全部成员合计）</div>
-              <div className={`kpi-value ${isOverPlanned ? 'danger' : ''}`}>
-                {formatHoursWithUnit(scheduledMins)}
-              </div>
-            </div>
-            <div className="kpi-box">
-              <div className="kpi-label">工时缺口</div>
-              <div
-                className={`kpi-value ${
-                  plannedMins === 0
-                    ? ''
-                    : isOverPlanned
-                      ? 'danger'
-                      : unscheduledMins > 0
-                        ? 'warn'
-                        : 'ok'
-                }`}
-              >
-                {plannedMins === 0
-                  ? '待定'
-                  : isOverPlanned
-                    ? `超排 ${formatHoursWithUnit(scheduledMins - plannedMins)}`
-                    : unscheduledMins > 0
-                      ? `${formatHoursWithUnit(unscheduledMins)}${feasibility.unscheduledSkus !== null ? ` (≈${feasibility.unscheduledSkus}款)` : ''}`
-                      : '0h（已排满）'}
-              </div>
-            </div>
-          </div>
-
-          {plannedMins > 0 && !isOverPlanned && (
-            <div
-              className={`feasibility-card tabular ${
-                feasibility.status === 'overdue' || feasibility.status === 'gap_and_overdue'
-                  ? 'danger'
-                  : feasibility.status === 'gap'
-                    ? 'warn'
-                    : 'ok'
-              }`}
-            >
-              <div className="feasibility-head">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  {feasibility.status === 'ok' ? (
-                    <CheckCircle2 size={14} />
-                  ) : (
-                    <AlertTriangle size={14} />
-                  )}
-                  人力与交期客观评估
-                </span>
-                {feasibility.unscheduledMinutes > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-primary"
-                    onClick={openAddCollaboratorWithGap}
-                  >
-                    <UserPlus size={12} />
-                    分配协作成员补齐 {formatHoursWithUnit(feasibility.unscheduledMinutes)}
-                  </button>
-                )}
-              </div>
-
-              <div>
-                {feasibility.hasDeadline ? (
-                  <>
-                    截至 <strong>{feasibility.deadlineDate}</strong> 共{' '}
-                    <strong>{feasibility.workdaysUntilDeadline}</strong> 个工作日（单人 8h 满载上限{' '}
-                    <strong>{formatHoursWithUnit(feasibility.singlePersonMaxMinutes)}</strong>
-                    {feasibility.minPeopleNeeded > 1
-                      ? `，保此截止日客观至少需 ${feasibility.minPeopleNeeded} 人协作`
-                      : ''}
-                    ）。
-                  </>
-                ) : (
-                  <>尚未设置项目硬截止日（可在上方填写，系统将自动计算工作日上限与超期天数）。</>
-                )}
-              </div>
-
-              {feasibility.overdueWorkdays > 0 && (
-                <div>
-                  • <strong>超期预警</strong>：当前排期最晚至{' '}
-                  <strong>{feasibility.latestScheduledDate}</strong>，已超出截止日{' '}
-                  <strong>{feasibility.overdueWorkdays}</strong> 个工作日。
-                </div>
-              )}
-
-              {feasibility.unscheduledMinutes > 0 && (
-                <div>
-                  • <strong>工时缺口</strong>：尚缺{' '}
-                  <strong>{formatHoursWithUnit(feasibility.unscheduledMinutes)}</strong>（约{' '}
-                  <strong>{feasibility.unscheduledPersonDays} 个人天</strong>
-                  {feasibility.unscheduledSkus !== null
-                    ? ` / 约 ${feasibility.unscheduledSkus} 款`
-                    : ''}
-                  ）
-                  {feasibility.projectedSoloEndDate
-                    ? `；若仅靠单人继续顺延，预计需至 ${feasibility.projectedSoloEndDate} 才能排完。`
-                    : '。'}
-                </div>
-              )}
-
-              {feasibility.status === 'ok' && (
-                <div>
-                  • 当前已排满 <strong>{formatHoursWithUnit(feasibility.scheduledMinutes)}</strong>
-                  {feasibility.latestScheduledDate
-                    ? `，预计 ${feasibility.latestScheduledDate} 完成`
-                    : ''}
-                  {feasibility.hasDeadline ? `（早于或等于截止日 ${feasibility.deadlineDate}）` : ''}。
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 4. FRONT-AND-CENTER Multi-Person Participation & Split Card */}
+          {/* 3. Multi-Person Participation + Embedded Collapsible Daily Rows */}
           <div className="drawer-section" ref={collabBoxRef}>
             <div className="drawer-section-head">
               <span className="drawer-section-title">
-                <Users size={14} />
-                参与成员与分工（{participantCards.length} 人已排期）
+                排期分工
+                <span className="count-pill tabular">{participantCards.length}</span>
               </span>
               <button
                 type="button"
@@ -1137,14 +1117,12 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                 }}
               >
                 <UserPlus size={12} />
-                {showAddCollab ? '收起添加' : '+ 添加成员或阶段'}
+                {showAddCollab ? '收起' : '添加分工'}
               </button>
             </div>
 
             {participantCards.length === 0 ? (
-              <div className="field-hint">
-                暂无成员排期。点击右上角「+ 添加成员或阶段」即可为 1 位或多位成员快速按款数/工时分配排期。
-              </div>
+              <div className="field-hint">暂无成员排期，点击右上角「添加分工」分配工时。</div>
             ) : (
               <div className="participant-list">
                 {participantCards.map((pc) => {
@@ -1155,15 +1133,15 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                   return (
                     <div key={pc.personId} className="participant-row">
                       <div className="participant-row-left">
-                        <span style={{ fontWeight: 700 }}>{pc.name}</span>
+                        <span style={{ fontWeight: 600 }}>{pc.name}</span>
                         {pc.isLead && <span className="pill pill-sm pill-ok">主责</span>}
+                        {pc.allTentative && <span className="pill pill-sm pill-muted">预估</span>}
                         <span className="pill pill-sm pill-muted tabular">
                           {formatHoursWithUnit(pc.minutes)}
-                          {skuEquiv !== null ? ` · 约 ${skuEquiv} 款` : ''}
+                          {skuEquiv !== null ? ` · ≈${skuEquiv}款` : ''}
                         </span>
                         <span className="field-hint tabular">
-                          {formatShortMonthDay(pc.firstDate)} ~ {formatShortMonthDay(pc.lastDate)}（
-                          {pc.dayCount}天）
+                          {formatShortMonthDay(pc.firstDate)} ~ {formatShortMonthDay(pc.lastDate)} ({pc.dayCount}天)
                         </span>
                       </div>
                       <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
@@ -1172,7 +1150,6 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                             type="button"
                             className="btn btn-xs btn-ghost"
                             onClick={() => setOwnerId(pc.personId)}
-                            title="设为主负责人"
                           >
                             设为主责
                           </button>
@@ -1193,7 +1170,6 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                           type="button"
                           className="btn btn-xs btn-danger"
                           onClick={() => handleRemoveParticipant(pc.personId)}
-                          title="清空该成员在此项目的排期"
                         >
                           移除
                         </button>
@@ -1206,12 +1182,9 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
 
             {showAddCollab && (
               <div className="participant-add-box">
-                <div style={{ fontWeight: 700, fontSize: 12, color: '#1e40af' }}>
-                  为成员分配工时并自动按剩余容量排期
-                </div>
                 <div className="form-grid-3">
                   <div className="field">
-                    <label className="field-label">选择成员</label>
+                    <label className="field-label">成员</label>
                     <select
                       className="select select-sm"
                       value={collabPersonId}
@@ -1219,13 +1192,13 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                     >
                       {people.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} ({formatHoursWithUnit(p.dailyCapacityMinutes)}/天)
+                          {p.name} ({formatHoursWithUnit(p.dailyCapacityMinutes)})
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="field">
-                    <label className="field-label">分配工时 (小时)</label>
+                    <label className="field-label">工时 (h)</label>
                     <input
                       type="number"
                       className="input input-sm tabular"
@@ -1236,7 +1209,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                     />
                   </div>
                   <div className="field">
-                    <label className="field-label">开始日期</label>
+                    <label className="field-label">起始日期</label>
                     <input
                       type="date"
                       className="input input-sm tabular"
@@ -1246,12 +1219,45 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                   </div>
                 </div>
 
+                <div className="preset-chips">
+                  {feasibility.unscheduledMinutes > 0 && (
+                    <button
+                      type="button"
+                      className="preset-chip"
+                      onClick={() => setCollabHoursText(formatHours(feasibility.unscheduledMinutes))}
+                    >
+                      补缺口 {formatHoursWithUnit(feasibility.unscheduledMinutes)}
+                    </button>
+                  )}
+                  {hoursPerSkuNum > 0
+                    ? [1, 2, 3, 4].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          className="preset-chip"
+                          onClick={() => setCollabHoursText(String(n * hoursPerSkuNum))}
+                        >
+                          {n}款 ({n * hoursPerSkuNum}h)
+                        </button>
+                      ))
+                    : [8, 24, 40, 80].map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          className="preset-chip"
+                          onClick={() => setCollabHoursText(String(h))}
+                        >
+                          {h}h
+                        </button>
+                      ))}
+                </div>
+
                 <div className="field">
-                  <label className="field-label">排期条阶段备注（选填，将直接显示在日历条项目名旁）</label>
+                  <label className="field-label">阶段备注（选填）</label>
                   <input
                     type="text"
                     className="input input-sm"
-                    placeholder="如：模型R1反馈修改、头雕精修..."
+                    placeholder="如：模型R1反馈修改..."
                     value={collabNote}
                     onChange={(e) => setCollabNote(e.target.value)}
                   />
@@ -1269,41 +1275,14 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                   ))}
                 </div>
 
-                {/* Quick SKU / Gap chips */}
-                <div className="preset-chips">
-                  {feasibility.unscheduledMinutes > 0 && (
-                    <button
-                      type="button"
-                      className="preset-chip"
-                      onClick={() => setCollabHoursText(formatHours(feasibility.unscheduledMinutes))}
-                    >
-                      补齐缺口 {formatHoursWithUnit(feasibility.unscheduledMinutes)}
-                    </button>
-                  )}
-                  {hoursPerSkuNum > 0 ? (
-                    [1, 2, 3, 4].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        className="preset-chip"
-                        onClick={() => setCollabHoursText(String(n * hoursPerSkuNum))}
-                      >
-                        {n} 款 ({n * hoursPerSkuNum}h)
-                      </button>
-                    ))
-                  ) : (
-                    [8, 24, 40, 80].map((h) => (
-                      <button
-                        key={h}
-                        type="button"
-                        className="preset-chip"
-                        onClick={() => setCollabHoursText(String(h))}
-                      >
-                        {h}h ({h / 8}天)
-                      </button>
-                    ))
-                  )}
-                </div>
+                <label className="tentative-check-row">
+                  <input
+                    type="checkbox"
+                    checked={collabTentative}
+                    onChange={(e) => setCollabTentative(e.target.checked)}
+                  />
+                  <span>预估占位（灰显，如品牌方预计反馈）</span>
+                </label>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
                   <button
@@ -1318,8 +1297,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                     className="btn btn-sm btn-primary"
                     onClick={handleAssignCollaborator}
                   >
-                    <Sparkles size={12} />
-                    追加排期
+                    确认追加
                   </button>
                 </div>
               </div>
@@ -1330,262 +1308,238 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                 {collabNotice.text}
               </div>
             )}
-          </div>
 
-          {/* 5. Reference Images */}
-          <div className="drawer-section">
-            <div className="drawer-section-head">
-              <span className="drawer-section-title">
-                <ImagePlus size={14} />
-                参考图 / 设定图 / 模型图（{images.length} 张）
-              </span>
+            {/* Embedded Collapsible Fine-grained Daily Rows */}
+            <div className="drawer-daily-collapse">
               <button
                 type="button"
-                className="btn btn-xs"
-                disabled={imgBusy}
-                onClick={() => void handlePickImages()}
+                className="drawer-collapse-trigger"
+                onClick={() => setDailyExpanded((v) => !v)}
               >
-                <ImagePlus size={12} />
-                {imgBusy ? '导入中...' : '选择图片'}
+                <span>
+                  按天微调明细 <small className="tabular">({rows.length} 天)</small>
+                </span>
+                {dailyExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               </button>
-            </div>
 
-            <div
-              className={`image-dropzone ${imgDragOver ? 'drag-over' : ''}`}
-              onDragOver={(e) => {
-                e.preventDefault()
-                setImgDragOver(true)
-              }}
-              onDragLeave={() => setImgDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault()
-                setImgDragOver(false)
-                void handleSaveImageFiles(Array.from(e.dataTransfer.files))
-              }}
-            >
-              <div className="field-hint" style={{ textAlign: images.length === 0 ? 'center' : 'left' }}>
-                支持点击「选择图片」、拖入图片文件，或直接按 <strong>Ctrl+V</strong> 粘贴截图（首张自动作为封面缩略图）。
-              </div>
-              {images.length > 0 && (
-                <div className="image-grid">
-                  {images.map((img, idx) => (
-                    <div
-                      key={img.id}
-                      className="image-tile"
-                      onClick={() => setLightboxIndex(idx)}
-                      title={`${img.originalName}（点击查看大图）`}
+              {dailyExpanded && (
+                <div className="alloc-section" style={{ marginTop: 8 }}>
+                  <div className="alloc-add-bar">
+                    <select
+                      className="select select-sm"
+                      style={{ width: 112 }}
+                      value={addPersonId}
+                      onChange={(e) => {
+                        setAddPersonId(e.target.value)
+                        setAddRowError(null)
+                      }}
                     >
-                      <img src={getThumbnailUrl(img.filename)} alt={img.originalName} loading="lazy" decoding="async" />
-                      {idx === 0 && <span className="image-tile-cover">封面</span>}
-                      <button
-                        type="button"
-                        className="image-tile-del"
-                        title="移除图片"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleRemoveImage(img)
-                        }}
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ))}
+                      {people.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="date"
+                      className="input input-sm tabular"
+                      style={{ width: 136 }}
+                      value={addDate}
+                      onChange={(e) => {
+                        setAddDate(e.target.value)
+                        setAddRowError(null)
+                      }}
+                    />
+                    <input
+                      type="number"
+                      className="input input-sm hours-input tabular"
+                      step="0.5"
+                      min="0.5"
+                      value={addHoursText}
+                      onChange={(e) => {
+                        setAddHoursText(e.target.value)
+                        setAddRowError(null)
+                      }}
+                    />
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>h</span>
+                    <button type="button" className="btn btn-sm" onClick={handleAddManualRow}>
+                      <Plus size={13} />
+                      添加
+                    </button>
+                    {addRowError && (
+                      <div style={{ width: '100%', color: 'var(--danger)', fontSize: 12 }}>
+                        {addRowError}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="alloc-list">
+                    {rows.length === 0 ? (
+                      <div style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12 }}>
+                        暂无每日记录
+                      </div>
+                    ) : (
+                      rows.map((row) => {
+                        const rowKey = `${row.personId}|${row.date}`
+                        const rowPerson = peopleById.get(row.personId)
+                        const isFocused = focusDate === row.date
+                        const rowMins = hoursToMinutes(Number(row.hoursText))
+                        const outOfRange =
+                          isValidDateStr(startDate) &&
+                          isValidDateStr(endDate) &&
+                          !isDateInRange(row.date, startDate, endDate)
+                        const workday =
+                          isValidDateStr(row.date) && isWorkday(row.date, settings.workdays)
+                        const otherMins = otherOccupiedByKey.get(rowKey) ?? 0
+                        const capMins = rowPerson && workday ? rowPerson.dailyCapacityMinutes : 0
+                        const totalMins = otherMins + Math.max(0, rowMins ?? 0)
+                        const overMins = Math.max(0, totalMins - capMins)
+
+                        return (
+                          <div
+                            key={rowKey}
+                            ref={isFocused ? focusRowRef : undefined}
+                            className={`alloc-row ${isFocused ? 'focused' : ''} ${outOfRange ? 'out-of-range' : ''}`}
+                          >
+                            <div className="alloc-date-info">
+                              <div className="alloc-date-main tabular">
+                                <span className="pill pill-sm pill-muted">
+                                  {rowPerson?.name ?? '未知'}
+                                </span>
+                                <span>
+                                  {row.date}{' '}
+                                  {isValidDateStr(row.date) && (
+                                    <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
+                                      ({getWeekdayLabel(row.date)})
+                                    </span>
+                                  )}
+                                </span>
+                                {outOfRange && <span className="pill pill-sm pill-danger">超出范围</span>}
+                                {!workday && <span className="pill pill-sm pill-danger">休息日</span>}
+                                {workday && overMins > 0 && (
+                                  <span className="pill pill-sm pill-danger tabular">
+                                    超 {formatHours(overMins)}h
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="alloc-controls">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-icon"
+                                onClick={() => stepRowHours(row.personId, row.date, -30)}
+                              >
+                                <Minus size={12} />
+                              </button>
+                              <input
+                                ref={isFocused ? focusInputRef : undefined}
+                                type="number"
+                                className="input input-sm hours-input tabular"
+                                step="0.5"
+                                min="0"
+                                value={row.hoursText}
+                                onChange={(e) =>
+                                  updateRowHoursText(row.personId, row.date, e.target.value)
+                                }
+                                onBlur={() => handleRowBlur(row.personId, row.date)}
+                              />
+                              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>h</span>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-icon"
+                                onClick={() => stepRowHours(row.personId, row.date, 30)}
+                              >
+                                <Plus size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost btn-icon"
+                                onClick={() => removeRow(row.personId, row.date)}
+                              >
+                                <Trash2 size={13} color="#e11d48" />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
                 </div>
               )}
             </div>
           </div>
 
-          {/* 6. Collapsible Fine-grained Daily Allocation Table */}
-          <div className="alloc-section">
-            <div className="alloc-section-header">
-              <button
-                type="button"
-                className="btn btn-ghost btn-xs"
-                style={{ padding: 0, gap: 6, fontWeight: 700, color: 'var(--text-primary)' }}
-                onClick={() => setDailyExpanded((v) => !v)}
-              >
-                {dailyExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                逐日工时明细微调（共 {rows.length} 条）
-              </button>
-              <span className="field-hint">
-                {dailyExpanded ? '可直接微调具体某天工时' : '点击展开按天微调'}
+          {/* 4. Compact Reference Images Tile Grid */}
+          <div
+            className={`drawer-section ${imgDragOver ? 'drag-over' : ''}`}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setImgDragOver(true)
+            }}
+            onDragLeave={() => setImgDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setImgDragOver(false)
+              void handleSaveImageFiles(Array.from(e.dataTransfer.files))
+            }}
+          >
+            <div className="drawer-section-head">
+              <span className="drawer-section-title">
+                参考图
+                {images.length > 0 && <span className="count-pill tabular">{images.length}</span>}
               </span>
+              <span className="field-hint">支持拖入或 Ctrl+V 粘贴</span>
             </div>
 
-            {dailyExpanded && (
-              <>
-                <div className="alloc-add-bar">
-                  <select
-                    className="select select-sm"
-                    style={{ width: 120 }}
-                    value={addPersonId}
-                    onChange={(e) => {
-                      setAddPersonId(e.target.value)
-                      setAddRowError(null)
+            <div className="image-grid" style={{ marginTop: 0 }}>
+              {images.map((img, idx) => (
+                <div
+                  key={img.id}
+                  className="image-tile"
+                  onClick={() => setLightboxIndex(idx)}
+                  title={`${img.originalName}（点击预览）`}
+                >
+                  <img
+                    src={getThumbnailUrl(img.filename)}
+                    alt={img.originalName}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  {idx === 0 && <span className="image-tile-cover">封面</span>}
+                  <button
+                    type="button"
+                    className="image-tile-del"
+                    title="移除"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleRemoveImage(img)
                     }}
                   >
-                    {people.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="date"
-                    className="input input-sm tabular"
-                    value={addDate}
-                    onChange={(e) => {
-                      setAddDate(e.target.value)
-                      setAddRowError(null)
-                    }}
-                  />
-                  <input
-                    type="number"
-                    className="input input-sm hours-input tabular"
-                    step="0.5"
-                    min="0.5"
-                    value={addHoursText}
-                    onChange={(e) => {
-                      setAddHoursText(e.target.value)
-                      setAddRowError(null)
-                    }}
-                  />
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>h</span>
-                  <button type="button" className="btn btn-sm" onClick={handleAddManualRow}>
-                    <Plus size={13} />
-                    添加
+                    <X size={12} />
                   </button>
-                  {addRowError && (
-                    <div style={{ width: '100%', color: 'var(--danger)', fontSize: 12 }}>
-                      {addRowError}
-                    </div>
-                  )}
                 </div>
-
-                <div className="alloc-list">
-                  {rows.length === 0 ? (
-                    <div style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12 }}>
-                      暂无每日记录
-                    </div>
-                  ) : (
-                    rows.map((row) => {
-                      const rowKey = `${row.personId}|${row.date}`
-                      const rowPerson = peopleById.get(row.personId)
-                      const isFocused = focusDate === row.date
-                      const rowMins = hoursToMinutes(Number(row.hoursText))
-                      const outOfRange =
-                        isValidDateStr(startDate) &&
-                        isValidDateStr(endDate) &&
-                        !isDateInRange(row.date, startDate, endDate)
-                      const workday =
-                        isValidDateStr(row.date) && isWorkday(row.date, settings.workdays)
-                      const otherMins = otherOccupiedByKey.get(rowKey) ?? 0
-                      const capMins = rowPerson && workday ? rowPerson.dailyCapacityMinutes : 0
-                      const totalMins = otherMins + Math.max(0, rowMins ?? 0)
-                      const overMins = Math.max(0, totalMins - capMins)
-
-                      return (
-                        <div
-                          key={rowKey}
-                          ref={isFocused ? focusRowRef : undefined}
-                          className={`alloc-row ${isFocused ? 'focused' : ''} ${outOfRange ? 'out-of-range' : ''}`}
-                        >
-                          <div className="alloc-date-info">
-                            <div className="alloc-date-main tabular">
-                              <span className="pill pill-sm pill-muted">
-                                {rowPerson?.name ?? '未知'}
-                              </span>
-                              <span>
-                                {row.date}{' '}
-                                {isValidDateStr(row.date) && (
-                                  <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
-                                    ({formatShortMonthDay(row.date)} {getWeekdayLabel(row.date)})
-                                  </span>
-                                )}
-                              </span>
-                              {outOfRange && <span className="pill pill-sm pill-danger">超出范围</span>}
-                              {!workday && <span className="pill pill-sm pill-danger">非工作日冲突</span>}
-                              {workday && overMins > 0 && (
-                                <span className="pill pill-sm pill-danger tabular">
-                                  {formatHours(totalMins)}/{formatHours(capMins)}h · 超
-                                  {formatHours(overMins)}h
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="alloc-controls">
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-icon"
-                              onClick={() => stepRowHours(row.personId, row.date, -30)}
-                            >
-                              <Minus size={12} />
-                            </button>
-                            <input
-                              ref={isFocused ? focusInputRef : undefined}
-                              type="number"
-                              className="input input-sm hours-input tabular"
-                              step="0.5"
-                              min="0"
-                              value={row.hoursText}
-                              onChange={(e) =>
-                                updateRowHoursText(row.personId, row.date, e.target.value)
-                              }
-                              onBlur={() => handleRowBlur(row.personId, row.date)}
-                            />
-                            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>h</span>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-icon"
-                              onClick={() => stepRowHours(row.personId, row.date, 30)}
-                            >
-                              <Plus size={12} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-ghost btn-icon"
-                              onClick={() => removeRow(row.personId, row.date)}
-                            >
-                              <Trash2 size={13} color="#dc2626" />
-                            </button>
-                          </div>
-                        </div>
-                      )
-                    })
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* 7. Color, Studio Metadata & Notes */}
-          <div className="field">
-            <label className="field-label">时间轴条颜色</label>
-            <div className="color-swatches">
-              {PROJECT_COLOR_PALETTE.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  className={`color-swatch ${color.toLowerCase() === hex.toLowerCase() ? 'selected' : ''}`}
-                  style={{ background: hex }}
-                  onClick={() => setColor(hex)}
-                  title={hex}
-                />
               ))}
+              <button
+                type="button"
+                className="image-add-tile"
+                disabled={imgBusy}
+                onClick={() => void handlePickImages()}
+              >
+                <ImagePlus size={16} />
+                <span>{imgBusy ? '导入中' : '添加图片'}</span>
+              </button>
             </div>
           </div>
 
+          {/* 5. Collapsible Extra Studio Attributes & Compact Notes */}
           <div className="drawer-section">
             <button
               type="button"
-              className="btn btn-ghost btn-xs"
-              style={{ justifyContent: 'space-between', padding: '0 2px', height: 22 }}
+              className="drawer-collapse-trigger"
               onClick={() => setMetaExpanded((v) => !v)}
             >
-              <span className="drawer-section-title">
-                研发属性（编码 / IP / SKU / 上市 / 对接人）
-              </span>
+              <span className="drawer-section-title">更多研发属性</span>
               {metaExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             </button>
 
@@ -1685,7 +1639,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                   </div>
                 </div>
 
-                <div className="form-grid-2">
+                <div className="form-grid-3">
                   <div className="field">
                     <label className="field-label">插画主责</label>
                     <input
@@ -1702,6 +1656,16 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
                       className="input input-sm"
                       value={projectManager}
                       onChange={(e) => setProjectManager(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label">模型组</label>
+                    <input
+                      type="text"
+                      className="input input-sm"
+                      placeholder="如 原型三组-淦民"
+                      value={modelGroup}
+                      onChange={(e) => setModelGroup(e.target.value)}
                     />
                   </div>
                 </div>

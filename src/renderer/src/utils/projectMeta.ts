@@ -14,46 +14,46 @@ export interface BadgeTone {
 
 export function getStatusTone(status: string): BadgeTone {
   if (!status) {
-    return { bg: '#f1f5f9', color: '#64748b', border: '#e2e8f0' }
+    return { bg: '#ebebeb', color: '#525252', border: 'transparent' }
   }
   if (status.includes('建模中')) {
-    return { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' }
+    return { bg: '#dbeafe', color: '#1447e6', border: 'transparent' }
   }
   if (status.includes('修改') || status.includes('送审')) {
-    return { bg: '#fffbeb', color: '#b45309', border: '#fde68a' }
+    return { bg: '#fff085', color: '#874b00', border: 'transparent' }
   }
   if (status.includes('已完成') || status.includes('已发红蜡')) {
-    return { bg: '#ecfdf5', color: '#047857', border: '#a7f3d0' }
+    return { bg: '#d8f999', color: '#3d6300', border: 'transparent' }
   }
   if (status.includes('等待启动')) {
-    return { bg: '#f0fdf4', color: '#15803d', border: '#bbf7d0' }
+    return { bg: '#ebebeb', color: '#404040', border: 'transparent' }
   }
   if (status.includes('插画')) {
-    return { bg: '#f5f3ff', color: '#6d28d9', border: '#ddd6fe' }
+    return { bg: '#f3e8ff', color: '#7e22ce', border: 'transparent' }
   }
   if (status.includes('暂停')) {
-    return { bg: '#fef2f2', color: '#b91c1c', border: '#fecaca' }
+    return { bg: '#ffccd3', color: '#a30037', border: 'transparent' }
   }
   if (status.includes('签约')) {
-    return { bg: '#fdf2f8', color: '#be185d', border: '#fbcfe8' }
+    return { bg: '#fce7f3', color: '#c4005c', border: 'transparent' }
   }
-  return { bg: '#f1f5f9', color: '#475569', border: '#e2e8f0' }
+  return { bg: '#ebebeb', color: '#404040', border: 'transparent' }
 }
 
 export function getGradeTone(grade: string): BadgeTone {
   switch (grade.toUpperCase()) {
     case 'SS':
-      return { bg: '#fef3c7', color: '#92400e', border: '#f59e0b' }
+      return { bg: '#ffd7a8', color: '#9f2d00', border: 'transparent' }
     case 'S':
-      return { bg: '#f3e8ff', color: '#6b21a8', border: '#c084fc' }
+      return { bg: '#f3e8ff', color: '#7e22ce', border: 'transparent' }
     case 'A':
-      return { bg: '#dbeafe', color: '#1e40af', border: '#93c5fd' }
+      return { bg: '#dbeafe', color: '#1447e6', border: 'transparent' }
     case 'B':
-      return { bg: '#ccfbf1', color: '#115e59', border: '#5eead4' }
+      return { bg: '#a2f4fd', color: '#005f78', border: 'transparent' }
     case 'C':
-      return { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' }
+      return { bg: '#ebebeb', color: '#525252', border: 'transparent' }
     default:
-      return { bg: '#f1f5f9', color: '#64748b', border: '#e2e8f0' }
+      return { bg: '#ebebeb', color: '#525252', border: 'transparent' }
   }
 }
 
@@ -64,4 +64,29 @@ export function hexToRgba(hex: string, alpha: number): string {
   const g = parseInt(clean.slice(2, 4), 16)
   const b = parseInt(clean.slice(4, 6), 16)
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+export function shortModelGroupLabel(group: string): string {
+  const clean = (group ?? '').trim()
+  if (!clean) return ''
+  if (clean.includes('三组')) return '三组'
+  if (clean.includes('二组')) return '二组'
+  if (clean.includes('一组')) return '一组'
+  return clean.replace(/^原型/, '').split(/[-—]/)[0]
+}
+
+export function collectModelGroups(projects: ReadonlyArray<{ modelGroup?: string }>): string[] {
+  const set = new Set<string>()
+  for (const p of projects) {
+    const g = (p.modelGroup ?? '').trim()
+    if (g) set.add(g)
+  }
+  return Array.from(set).sort((a, b) => {
+    const rank = (s: string) =>
+      s.includes('三组') ? 0 : s.includes('二组') ? 1 : s.includes('一组') ? 2 : s === '待定' ? 3 : 4
+    const ra = rank(a)
+    const rb = rank(b)
+    if (ra !== rb) return ra - rb
+    return a.localeCompare(b, 'zh-CN')
+  })
 }

@@ -81,6 +81,7 @@ export interface Project {
   illustrator: string
   projectManager: string
   licensor: string
+  modelGroup: string
   images: ProjectImage[]
   createdAt: string
   updatedAt: string
@@ -93,6 +94,7 @@ export interface Allocation {
   date: string // YYYY-MM-DD
   minutes: number // integer > 0, multiple of 30
   note?: string // optional stage note on timeline bar, e.g. "模型R1反馈修改"
+  tentative?: boolean // tentative / estimated placeholder (shown in grey dashed style)
 }
 
 export interface AppSettings {
@@ -119,6 +121,7 @@ export interface DraftAllocation {
   date: string // YYYY-MM-DD
   minutes: number // integer >= 0, multiple of 30
   note?: string
+  tentative?: boolean
 }
 
 export interface SaveProjectPayload {
@@ -147,6 +150,7 @@ export interface SaveProjectPayload {
   illustrator?: string
   projectManager?: string
   licensor?: string
+  modelGroup?: string
   images?: ProjectImage[]
   allocations: DraftAllocation[]
 }

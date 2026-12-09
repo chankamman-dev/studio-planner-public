@@ -48,6 +48,7 @@ function makeProject(partial: Partial<Project> & { id: string; name: string; own
     illustrator: '',
     projectManager: '',
     licensor: '',
+    modelGroup: '',
     images: [],
     createdAt: '',
     updatedAt: '',

@@ -86,7 +86,8 @@ export function registerIpcHandlers(
           personId: typeof item.personId === 'string' && item.personId ? item.personId : undefined,
           date: typeof item.date === 'string' ? item.date : '',
           minutes: Number(item.minutes),
-          note: typeof item.note === 'string' ? item.note : undefined
+          note: typeof item.note === 'string' ? item.note : undefined,
+          tentative: Boolean(item.tentative)
         }
       })
 
@@ -152,6 +153,7 @@ export function registerIpcHandlers(
         illustrator: optStr(raw.illustrator),
         projectManager: optStr(raw.projectManager),
         licensor: optStr(raw.licensor),
+        modelGroup: optStr(raw.modelGroup),
         images,
         allocations
       }

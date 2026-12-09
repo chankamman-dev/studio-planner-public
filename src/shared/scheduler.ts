@@ -50,14 +50,15 @@ export function formatHoursWithUnit(minutes: number): string {
 export function sortDraftAllocations(
   allocations: readonly DraftAllocation[],
   fallbackPersonId?: string
-): Array<{ personId: string; date: string; minutes: number; note: string }> {
+): Array<{ personId: string; date: string; minutes: number; note: string; tentative: boolean }> {
   return allocations
     .filter((a) => a.minutes > 0)
     .map((a) => ({
       personId: a.personId || fallbackPersonId || '',
       date: a.date,
       minutes: a.minutes,
-      note: (a.note ?? '').trim()
+      note: (a.note ?? '').trim(),
+      tentative: Boolean(a.tentative)
     }))
     .sort((a, b) => {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1

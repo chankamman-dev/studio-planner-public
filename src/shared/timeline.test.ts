@@ -4,6 +4,7 @@ import {
   buildMoveBarPayload,
   buildPersonTimelineLayout,
   buildResizeBarPayload,
+  buildToggleBarTentativePayload,
   buildUpdateBarNotePayload,
   diffDays
 } from './timeline'
@@ -52,6 +53,7 @@ function makeProject(partial: Partial<Project> = {}): Project {
     illustrator: '',
     projectManager: '',
     licensor: '',
+    modelGroup: '',
     images: [],
     createdAt: '',
     updatedAt: '',
@@ -206,5 +208,67 @@ describe('timeline drag/drop/resize & multi-person layout engine', () => {
     })
     expect(updated.allocations.filter((a) => a.personId === p1.id).every((a) => a.note === '模型R1反馈修改')).toBe(true)
     expect(updated.allocations.filter((a) => a.personId === p2.id).every((a) => a.note === '')).toBe(true)
+  })
+
+  it('toggles tentative flag per bar and preserves it across move and resize', () => {
+    const project = makeProject({
+      ownerId: p1.id,
+      plannedMinutes: 1920,
+      startDate: '2026-12-07',
+      endDate: '2026-12-10'
+    })
+    const allocs: Allocation[] = [
+      { id: 'a1', projectId: project.id, personId: p1.id, date: '2026-12-07', minutes: 480, note: 'R1反馈预估', tentative: false },
+      { id: 'a2', projectId: project.id, personId: p1.id, date: '2026-12-08', minutes: 480, note: 'R1反馈预估', tentative: false },
+      { id: 'a3', projectId: project.id, personId: p2.id, date: '2026-12-09', minutes: 480, note: '', tentative: false }
+    ]
+
+    const toggled = buildToggleBarTentativePayload({
+      project,
+      personId: p1.id,
+      segmentNote: 'R1反馈预估',
+      tentative: true,
+      allAllocations: allocs
+    })
+    expect(toggled.allocations.filter((a) => a.personId === p1.id).every((a) => a.tentative === true)).toBe(true)
+    expect(toggled.allocations.filter((a) => a.personId === p2.id).every((a) => a.tentative === false)).toBe(true)
+
+    const updatedAllocs: Allocation[] = toggled.allocations.map((a, idx) => ({
+      id: `t-${idx}`,
+      projectId: project.id,
+      personId: a.personId ?? project.ownerId,
+      date: a.date,
+      minutes: a.minutes,
+      note: a.note,
+      tentative: a.tentative
+    }))
+    const rows = buildPersonTimelineLayout({
+      people: [p1],
+      projects: [project],
+      allocations: updatedAllocs
+    })
+    expect(rows[0].bars).toHaveLength(1)
+    expect(rows[0].bars[0].tentative).toBe(true)
+
+    const moved = buildMoveBarPayload({
+      project,
+      sourcePersonId: p1.id,
+      targetPersonId: p1.id,
+      sourceNote: 'R1反馈预估',
+      deltaDays: 1,
+      allAllocations: updatedAllocs
+    })
+    expect(moved.allocations.filter((a) => a.personId === p1.id).every((a) => a.tentative === true)).toBe(true)
+
+    const resized = buildResizeBarPayload({
+      project,
+      person: p1,
+      segmentNote: 'R1反馈预估',
+      newSegStart: '2026-12-07',
+      newSegEnd: '2026-12-09',
+      allAllocations: updatedAllocs,
+      workdays: DEFAULT_WORKDAYS
+    })
+    expect(resized.allocations.filter((a) => a.personId === p1.id).every((a) => a.tentative === true)).toBe(true)
   })
 })
