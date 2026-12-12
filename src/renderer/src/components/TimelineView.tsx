@@ -1,11 +1,11 @@
+import { usePreference } from '../utils/preferences'
+import { useBarSelection } from './BarSelection'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Calendar as CalendarIcon,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Database,
   FilterX,
   Maximize2,
   PanelLeftClose,
@@ -79,9 +79,7 @@ interface TimelineViewProps {
     undoPrevious: SaveProjectPayload | null,
     successMsg: string
   ) => Promise<void>
-  onOpenPeopleModal: () => void
-  onLoadDemo: () => void
-  demoBusy: boolean
+  onBatch:(items:SaveProjectPayload[])=>Promise<boolean>
 }
 
 type ZoomPreset = 'week' | 'biweek' | 'month' | 'quarter'
@@ -305,15 +303,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   onOpenProject,
   onQuickCreateRange,
   onDirectSaveProject,
-  onOpenPeopleModal,
-  onLoadDemo,
-  demoBusy
+  onBatch
 }) => {
   const [timelineStart, setTimelineStart] = useState<string>(() =>
     addDays(getWeekStartMonday(today), -14)
   )
-  const [dayWidth, setDayWidth] = useState<number>(PRESET_WIDTHS.biweek)
-  const [density, setDensity] = useState<RowDensity>('comfortable')
+  const [dayWidth, setDayWidth] = usePreference<number>('TimelineView.dayWidth', PRESET_WIDTHS.biweek)
+  const [density, setDensity] = usePreference<RowDensity>('TimelineView.density', 'comfortable')
   const [dockOpen, setDockOpen] = useState<boolean>(() => {
     try {
       return localStorage.getItem('sp_dock_open') !== '0'
@@ -323,14 +319,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   })
   const [bottomDeckOpen, setBottomDeckOpen] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('sp_bottom_deck') !== '0'
+      return localStorage.getItem('sp_bottom_deck') === '1'
     } catch {
-      return true
+      return false
     }
   })
-  const [dockTab, setDockTab] = useState<'unscheduled' | 'all'>('unscheduled')
-  const [dockQuery, setDockQuery] = useState<string>('')
-  const [dockStatus, setDockStatus] = useState<string>('')
+  const [dockTab, setDockTab] = usePreference<'unscheduled' | 'all'>('TimelineView.dockTab', 'unscheduled')
+  const [dockQuery, setDockQuery] = usePreference<string>('TimelineView.dockQuery', '')
+  const [dockStatus, setDockStatus] = usePreference<string>('TimelineView.dockStatus', '')
   const [dockGroup, setDockGroup] = useState<string>(() => {
     try {
       return localStorage.getItem('sp_dock_group') ?? ''
@@ -660,6 +656,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     [visiblePeople, projects, allocations, filterProjectId]
   )
 
+  const selection=useBarSelection(useMemo(()=>rowLayouts.flatMap(r=>r.bars),[rowLayouts]),allocations,people,onBatch)
   // Precompute active load cells per person AND team-wide daily load footer in O(people * dates) using O(1) lookup!
   const { personWindowStats, teamDailyLoads, activeTeamCapacityPerWorkday } = useMemo(() => {
     const stats = new Map<
@@ -773,7 +770,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
         const scroller = scrollerRef.current
         if (!scroller) return
         const idx = diffDays(baseStart, targetDate)
-        scroller.scrollTo({ left: Math.max(0, (idx - 2) * w), behavior: 'smooth' })
+        scroller.scrollTo({ left: Math.max(0, (idx - 2) * w), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
       })
     },
     [timelineStart]
@@ -785,7 +782,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     const scroller = scrollerRef.current
     if (!scroller) return
     const idx = diffDays(timelineStart, today)
-    scroller.scrollLeft = Math.max(0, (idx - 2) * dayWidthRef.current)
+    // Show the current week when it fits. At high zoom keep today in view.
+    const width = dayWidthRef.current
+    const labelWidth = scroller.querySelector('.tl-corner')?.clientWidth ?? 172
+    const visible = Math.floor((scroller.clientWidth - labelWidth) / width)
+    const monday = diffDays(timelineStart, getWeekStartMonday(today))
+    const start = visible >= 7 ? monday : idx - Math.max(0, Math.min(2, visible - 1))
+    scroller.scrollLeft = Math.max(0, start * width)
   }, [people.length, timelineStart, today])
 
   /**
@@ -1213,19 +1216,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
 
   return (
     <>
+      {selection.panel}
       <div className="toolbar">
         <div className="toolbar-group">
-          <button
-            type="button"
-            className={`btn btn-sm ${dockOpen ? 'btn-active-soft' : ''}`}
-            onClick={toggleDock}
-            title={dockOpen ? '收起左侧待排项目池' : '展开左侧待排项目池'}
-          >
-            {dockOpen ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
-            {dockOpen ? '收起排期池' : '展开排期池'}
-            <span className="count-pill tabular">{unscheduledProjects.length}</span>
-          </button>
-
+          {selection.control}
           <div className="bui-btn-group">
             <button
               type="button"
@@ -1299,11 +1293,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             ))}
           </div>
 
+          <button className="btn btn-sm timeline-options-btn" popoverTarget="timeline-options"><Rows3 size={14}/>视图选项</button>
+          <div popover="auto" id="timeline-options">
+            <strong>缩放 · Ctrl + 滚轮</strong>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <ZoomOut size={13} color="#64748b" />
             <input
               ref={sliderRef}
-              type="range"
+              type="range" aria-label="时间轴缩放"
               className="zoom-slider"
               min={20}
               max={130}
@@ -1322,7 +1319,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             title="自适应当前窗口宽度"
           >
             <Maximize2 size={13} />
-            自适应
+            自适应窗口
           </button>
 
           <button
@@ -1332,8 +1329,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             title="切换行高密度（舒适双行 / 紧凑单行）"
           >
             <Rows3 size={13} />
-            {density === 'comfortable' ? '舒适' : '紧凑'}
+            {density === 'comfortable' ? '切换为紧凑行高' : '切换为舒适行高'}
           </button>
+          </div>
         </div>
 
         <div className="toolbar-group">
@@ -1356,7 +1354,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             value={filterProjectId}
             onChange={(e) => onFilterProjectChange(e.target.value)}
           >
-            <option value="">全部项目 ({projects.length})</option>
+            <option value="">全部项目</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -1380,27 +1378,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
         </div>
       </div>
 
-      {people.length === 0 ? (
-        <div className="timeline-card">
-          <div className="empty-state">
-            <CalendarIcon size={42} color="#94a3b8" strokeWidth={1.5} />
-            <div className="empty-state-title">还没有团队成员，先建立你的设计小组</div>
-            <p className="empty-state-desc">
-              添加团队成员后，即可在可缩放时间轴上直接拖拽分配项目、拉长工期，并实时查看每人每日 8h 负荷。
-            </p>
-            <div className="empty-state-actions">
-              <button type="button" className="btn btn-primary" onClick={onOpenPeopleModal}>
-                <Users size={15} />
-                新增第一位成员
-              </button>
-              <button type="button" className="btn" disabled={demoBusy} onClick={onLoadDemo}>
-                <Database size={15} />
-                {demoBusy ? '正在导入示例...' : '加载示例数据（3人 / 4项目）'}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
         <div className="timeline-workspace">
           {/* Collapsible Left Project Pool Sidebar */}
           {dockOpen ? (
@@ -1630,7 +1607,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 <div className="tl-header">
                   <div className="tl-corner">
                     <div className="tl-corner-title">成员 / 每日负荷</div>
-                    <div className="tl-corner-sub">Ctrl+滚轮缩放 · 拖条改期</div>
+                    <div className="tl-corner-sub">拖入项目开始排期</div>
                   </div>
                   <div className="tl-header-dates tl-var-track-width">
                     <div className="tl-months-row">
@@ -1640,7 +1617,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           className="tl-month-cell tl-var-span"
                           style={{ '--span': m.count } as React.CSSProperties}
                         >
-                          {m.label}
+                          <span>{m.label}</span>
                         </div>
                       ))}
                     </div>
@@ -1933,7 +1910,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             return (
                               <div
                                 key={bar.key}
-                                className={`tl-bar tl-var-bar ${density === 'comfortable' ? 'comfortable' : ''} ${bar.tentative ? 'tentative' : ''} ${isBeingDragged ? 'dragging' : ''} ${isOverdue ? 'overdue' : ''}`}
+                                data-select-bar={bar.key}
+                                className={`tl-bar tl-var-bar ${selection.keys.has(bar.key)?'sp-selected':''} ${density === 'comfortable' ? 'comfortable' : ''} ${bar.tentative ? 'tentative' : ''} ${isBeingDragged ? 'dragging' : ''} ${isOverdue ? 'overdue' : ''}`}
                                 style={
                                   {
                                     '--i': clampedStart,
@@ -2181,7 +2159,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   排期工作台
                 </button>
                 <span className="field-hint">
-                  点击项目或节点查看详情
+                  {bottomDeckOpen ? '点击项目或节点查看详情' : '展开查看项目与后续节点'}
                 </span>
               </div>
 
@@ -2350,7 +2328,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             </section>
           </div>
         </div>
-      )}
 
       {/* Zero-rerender Floating Drag / Resize HUD positioned via ref */}
       {dragHudText && barDrag && (

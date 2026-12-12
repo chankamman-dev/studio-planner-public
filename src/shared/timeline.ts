@@ -185,6 +185,7 @@ export function scheduleNewStage(person: Person, start: string, minutes: number,
 function projectToBasePayload(project: Project): Omit<SaveProjectPayload, 'allocations'> {
   return {
     id: project.id,
+    expectedUpdatedAt: project.updatedAt,
     name: project.name,
     ownerId: project.ownerId,
     plannedMinutes: project.plannedMinutes,

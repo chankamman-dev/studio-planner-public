@@ -1,5 +1,7 @@
+import { Pai, CalendarWelcome } from './Pai'
+import { usePreference } from '../utils/preferences'
 import React, { useMemo, useState } from 'react'
-import { FolderKanban, Image as ImageIcon, Pencil, Plus, Trash2, Users } from 'lucide-react'
+import { Image as ImageIcon, Pencil, Plus, Trash2, Users } from 'lucide-react'
 import { computeProjectHoursSummary, formatHoursWithUnit } from '@shared/scheduler'
 import {
   Allocation,
@@ -34,12 +36,12 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
   onEditProject,
   onDeleteProject
 }) => {
-  const [ownerFilter, setOwnerFilter] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
-  const [ipFilter, setIpFilter] = useState('')
-  const [groupFilter, setGroupFilter] = useState('')
-  const [keyword, setKeyword] = useState('')
-  const [onlyUnscheduled, setOnlyUnscheduled] = useState(false)
+  const [ownerFilter, setOwnerFilter] = usePreference('ProjectListView.ownerFilter', '')
+  const [statusFilter, setStatusFilter] = usePreference('ProjectListView.statusFilter', '')
+  const [ipFilter, setIpFilter] = usePreference('ProjectListView.ipFilter', '')
+  const [groupFilter, setGroupFilter] = usePreference('ProjectListView.groupFilter', '')
+  const [keyword, setKeyword] = usePreference('ProjectListView.keyword', '')
+  const [onlyUnscheduled, setOnlyUnscheduled] = usePreference('ProjectListView.onlyUnscheduled', false)
   const [lightboxImages, setLightboxImages] = useState<ProjectImage[] | null>(null)
   const [lightboxIdx, setLightboxIdx] = useState(0)
 
@@ -213,7 +215,7 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
       <div className="table-card">
         {projects.length === 0 ? (
           <div className="empty-state">
-            <FolderKanban size={40} color="#94a3b8" strokeWidth={1.5} />
+            <CalendarWelcome />
             <div className="empty-state-title">还没有项目</div>
             <p className="empty-state-desc">
               新建项目并上传参考图、设置进度与工时后，可直接拖拽到时间轴分配给一位或多位模型师。
@@ -230,6 +232,7 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
           </div>
         ) : rows.length === 0 ? (
           <div className="empty-state">
+            <Pai size={64} mood="looking" />
             <div className="empty-state-title">没有符合筛选条件的项目</div>
             <p className="empty-state-desc">试试清空搜索关键字或切换进度 / IP / 成员筛选。</p>
           </div>

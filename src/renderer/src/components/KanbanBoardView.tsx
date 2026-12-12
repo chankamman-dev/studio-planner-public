@@ -1,3 +1,4 @@
+import { usePreference } from '../utils/preferences'
 import React, { useMemo, useState } from 'react'
 import { Flag, Users } from 'lucide-react'
 import { formatHoursWithUnit } from '@shared/scheduler'
@@ -76,9 +77,9 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
   onOpenProject,
   onChangeProjectStatus
 }) => {
-  const [keyword, setKeyword] = useState('')
-  const [ipFilter, setIpFilter] = useState('')
-  const [groupFilter, setGroupFilter] = useState('')
+  const [keyword, setKeyword] = usePreference('KanbanBoardView.keyword', '')
+  const [ipFilter, setIpFilter] = usePreference('KanbanBoardView.ipFilter', '')
+  const [groupFilter, setGroupFilter] = usePreference('KanbanBoardView.groupFilter', '')
   const [dragProjId, setDragProjId] = useState<string | null>(null)
   const [hoverColId, setHoverColId] = useState<string | null>(null)
 
@@ -136,6 +137,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
     }))
     const base: SaveProjectPayload = {
       id: proj.id,
+      expectedUpdatedAt: proj.updatedAt,
       name: proj.name,
       ownerId: proj.ownerId,
       plannedMinutes: proj.plannedMinutes,
@@ -223,6 +225,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
           return (
             <div
               key={col.id}
+              style={{ '--column': col.accent } as React.CSSProperties}
               className={`kanban-col ${isOver ? 'drag-over' : ''}`}
               onDragOver={(e) => {
                 e.preventDefault()

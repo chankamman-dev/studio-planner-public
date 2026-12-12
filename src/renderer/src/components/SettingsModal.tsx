@@ -10,6 +10,7 @@ interface SettingsModalProps {
   attachmentsDir: string
   appVersion: string
   canLoadDemo: boolean
+  sharing: boolean
   onSaveSettings: (settings: AppSettings) => Promise<boolean>
   onLoadDemo: () => Promise<boolean>
   onClose: () => void
@@ -23,6 +24,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   attachmentsDir,
   appVersion,
   canLoadDemo,
+  sharing,
   onSaveSettings,
   onLoadDemo,
   onClose
@@ -206,7 +208,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="panel-footer">
-          <div className="field-hint">时区：Asia/Shanghai · 离线单机存储</div>
+          <div className="field-hint">时区：Asia/Shanghai · {sharing ? '局域网共享中' : '离线单机存储'}</div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn" disabled={busy} onClick={onClose}>
               取消

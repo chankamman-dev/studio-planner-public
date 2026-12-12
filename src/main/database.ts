@@ -1,3 +1,4 @@
+import { validateSkus } from '../shared/figures'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -59,6 +60,7 @@ interface ProjectRow {
   project_manager: string
   licensor: string
   model_group: string
+  items_json: string
   images_json: string
   created_at: string
   updated_at: string
@@ -98,6 +100,7 @@ const EXTRA_PROJECT_COLUMNS: Array<[string, string]> = [
   ['project_manager', "TEXT NOT NULL DEFAULT ''"],
   ['licensor', "TEXT NOT NULL DEFAULT ''"],
   ['model_group', "TEXT NOT NULL DEFAULT ''"],
+  ['items_json', "TEXT NOT NULL DEFAULT '[]'"],
   ['images_json', "TEXT NOT NULL DEFAULT '[]'"]
 ]
 
@@ -130,7 +133,7 @@ function sanitizeImages(images?: ProjectImage[]): ProjectImage[] {
   if (!Array.isArray(images)) return []
   return images
     .filter((img) => img && typeof img.id === 'string' && typeof img.filename === 'string')
-    .slice(0, 20)
+    .slice(0, 300)
     .map((img) => ({
       id: img.id,
       filename: img.filename,
@@ -189,6 +192,12 @@ function sanitizeMilestones(milestones?: ProjectMilestone[]): ProjectMilestone[]
 
 export class StudioDatabase {
   private readonly db: DatabaseSync
+  private changeId = randomUUID()
+
+  get revision(): string {
+    return this.changeId + ':' + getTodayShanghai()
+  }
+
   public readonly dbPath: string
   public readonly attachmentsDir: string
 
@@ -422,11 +431,24 @@ export class StudioDatabase {
     this.db.close()
   }
 
+  public onChange?: () => void
+  private nested = false
+  public atomic<T>(fn: () => T): T {
+    return this.withTransaction(() => {
+      this.nested = true
+      try { return fn() } finally { this.nested = false }
+    })
+  }
+  public sql(sql: string) { return this.db.prepare(sql) }
+
   private withTransaction<T>(fn: () => T): T {
+    if (this.nested) return fn()
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const result = fn()
       this.db.exec('COMMIT')
+      this.changeId = randomUUID()
+      queueMicrotask(() => this.onChange?.())
       return result
     } catch (err) {
       try {
@@ -522,7 +544,7 @@ export class StudioDatabase {
         `SELECT id, name, owner_id, planned_minutes, start_date, end_date, color, notes,
                 code, status, grade, ip, sku, sku_count, hours_per_sku, deadline_date, milestones_json,
                 project_type, priority, launch_month,
-                red_wax_date, cargo_date, illustrator, project_manager, licensor, model_group, images_json,
+                red_wax_date, cargo_date, illustrator, project_manager, licensor, model_group, images_json, items_json,
                 created_at, updated_at
          FROM projects
          ORDER BY CASE WHEN start_date = '' THEN 1 ELSE 0 END ASC, start_date ASC, created_at ASC`
@@ -555,6 +577,7 @@ export class StudioDatabase {
       projectManager: r.project_manager ?? '',
       licensor: r.licensor ?? '',
       modelGroup: r.model_group ?? '',
+      items: JSON.parse(r.items_json),
       images: parseImagesJson(r.images_json),
       createdAt: r.created_at,
       updatedAt: r.updated_at
@@ -585,6 +608,7 @@ export class StudioDatabase {
       allocations: this.listAllocations(),
       settings: this.getSettings(),
       meta: {
+        revision: this.revision,
         dbPath: this.dbPath,
         attachmentsDir: this.attachmentsDir,
         appVersion,
@@ -668,6 +692,9 @@ export class StudioDatabase {
         )
         .all(personId, personId) as unknown as { name: string }[]
 
+      if (this.listProjects().some(p=>p.items?.some(s=>s.ownerId===personId))) {
+        throw new Error('该成员仍负责项目中的款式，请先移交')
+      }
       if (linkedProjects.length > 0) {
         const preview = linkedProjects
           .slice(0, 3)
@@ -683,9 +710,7 @@ export class StudioDatabase {
     })
   }
 
-  public saveProject(payload: SaveProjectPayload): Project {
-    const now = new Date().toISOString()
-
+  public saveProject(payload: SaveProjectPayload, revive?: Pick<Project,"id"|"createdAt">): Project {
     return this.withTransaction(() => {
       const people = this.listPeople()
       const projects = this.listProjects()
@@ -709,6 +734,11 @@ export class StudioDatabase {
         throw new Error('要编辑的项目不存在')
       }
 
+      if (existing && payload.expectedUpdatedAt !== undefined && existing.updatedAt !== payload.expectedUpdatedAt) {
+        throw new Error('项目已被其他人修改，请保留所需内容，重新打开后再编辑。')
+      }
+      // Even two commits in the same millisecond must have distinct versions.
+      const now = new Date(Math.max(Date.now(), existing ? Date.parse(existing.updatedAt) + 1 || 0 : 0)).toISOString()
       const trimmedName = payload.name.trim()
       const trimmedNotes = (payload.notes ?? '').trim()
       const cleanAllocations = sortDraftAllocations(payload.allocations, payload.ownerId)
@@ -744,6 +774,7 @@ export class StudioDatabase {
       const modelGroup = (payload.modelGroup ?? existing?.modelGroup ?? '').trim()
       const images =
         payload.images !== undefined ? sanitizeImages(payload.images) : (existing?.images ?? [])
+      const items = validateSkus(payload.items === undefined ? existing?.items ?? [] : payload.items, people, images)
       const imagesJson = JSON.stringify(images)
 
       let projectId: string
@@ -796,8 +827,8 @@ export class StudioDatabase {
             projectId
           )
       } else {
-        projectId = randomUUID()
-        createdAt = now
+        projectId = revive?.id ?? randomUUID()
+        createdAt = revive?.createdAt ?? now
         color = isValidHexColor(payload.color)
           ? payload.color
           : pickStableColor(projects.length)
@@ -845,6 +876,8 @@ export class StudioDatabase {
           )
       }
 
+      this.db.prepare('UPDATE projects SET items_json = ? WHERE id = ?').run(JSON.stringify(items), projectId)
+
       // Atomically replace all allocations for this project (supporting multi-person participation)
       this.db.prepare('DELETE FROM allocations WHERE project_id = ?').run(projectId)
 
@@ -891,23 +924,27 @@ export class StudioDatabase {
         licensor,
         modelGroup,
         images,
+        items,
         createdAt,
         updatedAt: now
       }
     })
   }
 
-  public deleteProject(projectId: string): ProjectImage[] {
+  public deleteProject(projectId: string, expectedUpdatedAt?: string): ProjectImage[] {
     if (!projectId || typeof projectId !== 'string') {
       throw new Error('项目 ID 无效')
     }
 
     return this.withTransaction(() => {
       const existing = this.db
-        .prepare('SELECT id, images_json FROM projects WHERE id = ?')
-        .get(projectId) as { id: string; images_json?: string } | undefined
+        .prepare('SELECT id, images_json, updated_at FROM projects WHERE id = ?')
+        .get(projectId) as { id: string; images_json?: string; updated_at: string } | undefined
       if (!existing) {
         throw new Error('要删除的项目不存在')
+      }
+      if (expectedUpdatedAt !== undefined && existing.updated_at !== expectedUpdatedAt) {
+        throw new Error('项目已被其他人修改，未删除。请先查看最新版本。')
       }
       const images = parseImagesJson(existing.images_json ?? '[]')
       this.db.prepare('DELETE FROM allocations WHERE project_id = ?').run(projectId)

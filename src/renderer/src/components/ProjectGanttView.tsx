@@ -1,3 +1,5 @@
+import { Pai } from './Pai'
+import { usePreference } from '../utils/preferences'
 import React, { useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Flag, Users } from 'lucide-react'
 import {
@@ -36,10 +38,10 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
   const [timelineStart, setTimelineStart] = useState<string>(() =>
     addDays(getWeekStartMonday(today), -14)
   )
-  const [dayWidth, setDayWidth] = useState<number>(30)
-  const [onlyScheduled, setOnlyScheduled] = useState<boolean>(true)
-  const [statusFilter, setStatusFilter] = useState<string>('')
-  const [keyword, setKeyword] = useState<string>('')
+  const [dayWidth, setDayWidth] = usePreference<number>('ProjectGanttView.dayWidth', 30)
+  const [onlyScheduled, setOnlyScheduled] = usePreference<boolean>('ProjectGanttView.onlyScheduled', true)
+  const [statusFilter, setStatusFilter] = usePreference<string>('ProjectGanttView.statusFilter', '')
+  const [keyword, setKeyword] = usePreference<string>('ProjectGanttView.keyword', '')
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const ganttZoomSlider = useSlidingIndicator(dayWidth)
 
@@ -252,9 +254,10 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
         </div>
       </div>
 
-      <div className="timeline-card" ref={scrollerRef}>
+      <div className="timeline-card gantt-calendar" ref={scrollerRef}>
         {rows.length === 0 ? (
           <div className="empty-state">
+            <Pai size={64} mood="looking" />
             <div className="empty-state-title">当前筛选下暂无已排期项目</div>
             <p className="empty-state-desc">
               取消勾选「仅看已排期」可查看全部项目，或在「人员时间轴」中拖入项目开始排期。
@@ -275,7 +278,7 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                       className="tl-month-cell"
                       style={{ width: m.count * dayWidth }}
                     >
-                      {m.label}
+                      <span>{m.label}</span>
                     </div>
                   ))}
                 </div>

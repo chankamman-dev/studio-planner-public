@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { AttachmentStore } from './attachments'
 import { StudioDatabase } from './database'
+import { Workspace } from './workspace'
 import { registerIpcHandlers } from './ipc'
 
 import { registerUpdater } from './updates'
@@ -28,6 +29,7 @@ protocol.registerSchemesAsPrivileged([
   }
 ])
 
+let workspace: Workspace | undefined
 let mainWindow: BrowserWindow | null = null
 let db: StudioDatabase | null = null
 let attachmentStore: AttachmentStore | null = null
@@ -61,19 +63,26 @@ function resolveAppIcon(): string | undefined {
 
 function createMainWindow(): void {
   const iconPath = resolveAppIcon()
+  const preview = !app.isPackaged && process.env.STUDIO_PREVIEW_ROOT === app.getPath('appData')
 
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 880,
-    minWidth: 1024,
-    minHeight: 660,
+    minWidth: preview ? 800 : 1024,
+    minHeight: preview ? 320 : 660,
+    useContentSize: preview,
     title: 'Studio Planner — 团队项目排期工具',
     backgroundColor: '#FFFFFF',
     autoHideMenuBar: true,
+    ...(process.platform === 'win32' ? {
+      titleBarStyle: 'hidden' as const,
+      titleBarOverlay: { color: '#ffffff', symbolColor: '#495473', height: 52 }
+    } : {}),
     show: false,
     icon: iconPath ? nativeImage.createFromPath(iconPath) : undefined,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
+      ...(preview ? { offscreen: true, backgroundThrottling: false } : {}),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -115,10 +124,22 @@ app.whenReady().then(() => {
   db = new StudioDatabase(dbPath, attachmentsDir)
 
   // Serve strictly validated single-segment filenames (and fast cached thumbnails) from local attachments dir
-  protocol.handle('sp-media', (request) => {
+  workspace = new Workspace(db, attachmentStore, event => mainWindow?.webContents.send('studio:event', event))
+  protocol.handle('sp-media', async (request) => {
     try {
       const url = new URL(request.url)
       const cleaned = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
+      if(workspace?.offline)return new Response(null,{status:404})
+      if (workspace?.client) {
+        const thumb = cleaned.startsWith('thumb/')
+        const filename = thumb ? cleaned.slice(6) : cleaned
+        if (!attachmentStore?.isSafeFilename(filename)) return new Response(null, { status: 404 })
+        const data = await workspace.client.call<Buffer>('/media', { filename, thumb })
+        const type = data[0] === 0xff ? 'jpeg' : filename.split('.').pop()
+        return new Response(new Uint8Array(data), {
+          headers: { 'Content-Type': 'image/' + type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+        })
+      }
       let safePath: string | null = null
       if (cleaned.startsWith('thumb/')) {
         const filename = cleaned.slice('thumb/'.length)
@@ -135,7 +156,7 @@ app.whenReady().then(() => {
     }
   })
 
-  registerIpcHandlers(db, attachmentStore, () => mainWindow)
+  registerIpcHandlers(db, attachmentStore, workspace, () => mainWindow)
   createMainWindow()
 
   app.on('activate', () => {
@@ -152,6 +173,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  workspace?.stop()
   if (db) {
     try {
       db.close()

@@ -1,3 +1,4 @@
+import { Figures } from './Figures'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
@@ -45,6 +46,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { ImageLightbox } from './ImageLightbox'
 
 interface ProjectEditorDrawerProps {
+  readOnly?:boolean
   editingProject: Project | null
   initialOwnerId?: string
   initialStartDate?: string
@@ -79,6 +81,7 @@ function fileToDataUrl(file: File): Promise<string> {
 
 export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
   editingProject,
+  readOnly,
   initialOwnerId,
   initialStartDate,
   initialEndDate,
@@ -147,8 +150,11 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
   const [dailyExpanded, setDailyExpanded] = useState<boolean>(Boolean(focusDate))
 
   // Offline image attachments
+  const [items,setItems]=useState(editingProject?.items??[])
   const [images, setImages] = useState<ProjectImage[]>(editingProject?.images ?? [])
   const [imgDragOver, setImgDragOver] = useState(false)
+  const stale = editingProject && projects.find(p => p.id === editingProject.id)?.updatedAt !== editingProject.updatedAt
+  const [copiedDraft, setCopiedDraft] = useState(false)
   const [imgBusy, setImgBusy] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
 
@@ -196,6 +202,16 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
 
+  const cancelEdit = useCallback(() => {
+    if (busy || imgBusy) return
+    for (const img of images) {
+      if (!editingProject?.images.some(saved => saved.filename === img.filename)) {
+        void window.studioApi.deleteImage(img.filename)
+      }
+    }
+    onClose()
+  }, [busy, imgBusy, images, editingProject, onClose])
+
   const focusRowRef = useRef<HTMLDivElement | null>(null)
   const focusInputRef = useRef<HTMLInputElement | null>(null)
   const collabBoxRef = useRef<HTMLDivElement | null>(null)
@@ -221,12 +237,12 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
         !showDeleteConfirm &&
         !busy
       ) {
-        onClose()
+        cancelEdit()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [lightboxIndex, showSaveConfirm, showDeleteConfirm, busy, onClose])
+  }, [lightboxIndex, showSaveConfirm, showDeleteConfirm, busy, cancelEdit])
 
   const handleSaveImageFiles = useCallback(async (files: File[]) => {
     const imgFiles = files.filter((f) => f.type.startsWith('image/'))
@@ -255,6 +271,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
   }, [])
 
   useEffect(() => {
+    if(readOnly)return
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items
       if (!items) return
@@ -272,7 +289,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
-  }, [handleSaveImageFiles])
+  }, [handleSaveImageFiles,readOnly])
 
   // Auto-recompute planned hours when user edits SKU count or hours-per-SKU
   const applySkuFormula = (nextSkuStr: string, nextHoursStr: string) => {
@@ -382,6 +399,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
 
     const payload: SaveProjectPayload = {
       id: editingProject?.id,
+      expectedUpdatedAt: editingProject?.updatedAt,
       name,
       ownerId,
       plannedMinutes,
@@ -407,6 +425,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
       projectManager,
       licensor,
       modelGroup,
+      items,
       images,
       allocations: draftAllocations
     }
@@ -454,6 +473,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
     projectManager,
     licensor,
     modelGroup,
+    items,
     images,
     rows,
     people,
@@ -618,6 +638,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
   }
 
   const handleRemoveImage = (img: ProjectImage) => {
+    setItems(list=>list.map(s=>({...s,images:s.images.filter(id=>id!==img.id),rounds:s.rounds.map(r=>({...r,images:r.images.filter(id=>id!==img.id)}))})))
     setImages((prev) => prev.filter((i) => i.id !== img.id))
     const wasPersisted = editingProject?.images.some((i) => i.filename === img.filename)
     if (!wasPersisted) {
@@ -764,7 +785,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
     <div
       className="overlay"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose()
+        if (e.target === e.currentTarget) cancelEdit()
       }}
     >
       <div className="drawer" role="dialog" aria-modal="true">
@@ -779,12 +800,12 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
               <span className="pill pill-sm pill-ok">{participantCards.length} 人协作</span>
             )}
           </div>
-          <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} title="关闭 (Esc)">
+          <button type="button" className="btn btn-ghost btn-icon" onClick={cancelEdit} disabled={busy || imgBusy} title="关闭 (Esc)">
             <X size={16} />
           </button>
         </div>
 
-        <div className="panel-body">
+        <div className="panel-body" data-readonly={readOnly||undefined}>
           {/* 1. Core Identity + Compact Color Dots */}
           <div className="drawer-identity-block">
             <div className="field">
@@ -1481,7 +1502,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
             onDrop={(e) => {
               e.preventDefault()
               setImgDragOver(false)
-              void handleSaveImageFiles(Array.from(e.dataTransfer.files))
+              if(!readOnly)void handleSaveImageFiles(Array.from(e.dataTransfer.files))
             }}
           >
             <div className="drawer-section-head">
@@ -1531,6 +1552,14 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
               </button>
             </div>
           </div>
+
+          <Figures items={items} change={setItems} images={images} people={people} today={today}
+            count={skuCountNum} hours={hoursPerSkuNum} preview={setLightboxIndex}
+            sync={(count,total)=>{
+              setSkuCountText(String(count))
+              setHoursPerSkuText(String(total/count))
+              setPlannedHoursText(String(total))
+            }} />
 
           {/* 5. Collapsible Extra Studio Attributes & Compact Notes */}
           <div className="drawer-section">
@@ -1718,13 +1747,22 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
           {submitError && <div className="alert alert-danger">{submitError}</div>}
         </div>
 
+        {stale && <div className="team-notice" role="alert">
+          项目已被他人修改或删除。请先保留草稿，再关闭并重新打开项目。
+          <button className="btn btn-sm" type="button" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(JSON.stringify(parsedDraft.payload, null, 2))
+              setCopiedDraft(true)
+            } catch { setSubmitError('无法复制，请手动保留所需内容') }
+          }}>{copiedDraft ? '已复制文字' : '复制草稿文本'}</button>
+        </div>}
         <div className="panel-footer">
           <div>
             {editingProject && (
               <button
                 type="button"
                 className="btn btn-danger"
-                disabled={busy}
+                disabled={readOnly || busy || !!stale}
                 onClick={() => setShowDeleteConfirm(true)}
               >
                 <Trash2 size={14} />
@@ -1733,16 +1771,16 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
             )}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn" disabled={busy} onClick={onClose}>
+            <button type="button" className="btn" disabled={busy || imgBusy} onClick={cancelEdit}>
               取消
             </button>
             <button
               type="button"
               className="btn btn-primary"
-              disabled={busy || !parsedDraft.canSave}
+              disabled={readOnly || busy || imgBusy || !!stale || !parsedDraft.canSave}
               onClick={handleSaveClick}
             >
-              {busy ? '保存中...' : '保存项目'}
+              {readOnly?'离线只读':busy ? '保存中...' : '保存项目'}
             </button>
           </div>
         </div>
@@ -1790,7 +1828,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
           title="确认删除项目"
           description={
             <p style={{ margin: 0 }}>
-              确定要删除项目「<strong>{editingProject.name}</strong>」吗？该项目及其关联的全部每日排期与图片附件将被一并删除。
+              确定要删除项目「<strong>{editingProject.name}</strong>」吗？项目和排期将从列表移除，历史版本与原图保留以供恢复。
             </p>
           }
           confirmLabel="确认删除"

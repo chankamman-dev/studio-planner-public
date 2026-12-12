@@ -1,16 +1,21 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { CalendarBrand, Pai } from './components/Pai'
+import { WorkTools } from './components/WorkTools'
+import { Profile } from './utils/preferences'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle,
   CalendarRange,
   FolderKanban,
   GanttChart,
   KanbanSquare,
   Plus,
+  Network,
   RotateCcw,
   Settings,
   Users
 } from 'lucide-react'
-import { computePersonDaySummary } from '@shared/scheduler'
+import { insights } from '@shared/insights'
+import { FirstTip, Practice, Start } from './components/Guide'
+import { AssistantPanel } from './components/AssistantPanel'
 import type {
   AppSettings,
   Project,
@@ -18,6 +23,7 @@ import type {
   SaveProjectPayload,
   WorkspaceSnapshot
 } from '@shared/types'
+import { TeamModal } from './components/TeamModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { KanbanBoardView } from './components/KanbanBoardView'
 import { PersonManagerModal } from './components/PersonManagerModal'
@@ -47,6 +53,12 @@ interface ToastState {
 
 export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null)
+  const [teamOpen, setTeamOpen] = useState(false)
+  const [joinDirect, setJoinDirect] = useState(false)
+  const [offline, setOffline] = useState('')
+  const [retrying, setRetrying] = useState(false)
+  const current = useRef<WorkspaceSnapshot | null>(null)
+  const sequence = useRef(0)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<ActiveTab>('timeline')
   const [filterPersonId, setFilterPersonId] = useState('')
@@ -54,7 +66,8 @@ export const App: React.FC = () => {
 
   const [peopleModalOpen, setPeopleModalOpen] = useState(false)
   const [settingsModalOpen, setSettingsModalOpen] = useState(false)
-  const [demoBusy, setDemoBusy] = useState(false)
+  const [tool, companion] = useState<'' | 'guide' | 'ai'>('')
+  const [agent, setAgent] = useState(false)
   const [pendingDeleteProject, setPendingDeleteProject] = useState<Project | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
 
@@ -79,23 +92,71 @@ export const App: React.FC = () => {
     return () => clearTimeout(timer)
   }, [toast])
 
-  const refreshSnapshot = useCallback(async () => {
+  const refreshSnapshot = useCallback(async (poll = false) => {
+    const seq = ++sequence.current
     try {
-      const res = await window.studioApi.getSnapshot()
-      if (!res.ok || !res.data) {
-        setLoadError(res.error ?? '读取本机数据失败')
-        return
+      const res = await window.studioApi.getSnapshot(poll ? current.current?.meta.revision : undefined)
+      if (seq !== sequence.current) return
+      if (!res.ok) throw new Error(res.error || '读取排期失败')
+      if (res.data) {
+        if (!current.current) {
+          const scope = 'studio.' + (res.data.meta.profile || 'local')
+          const person = localStorage.getItem(scope + '.filterPersonId')
+          const project = localStorage.getItem(scope + '.filterProjectId')
+          if (person && res.data.people.some((p) => p.id === person)) setFilterPersonId(person)
+          if (project && res.data.projects.some((p) => p.id === project)) setFilterProjectId(project)
+        }
+        current.current = res.data
+        setSnapshot(res.data)
       }
-      setSnapshot(res.data)
       setLoadError(null)
+      setOffline('')
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : '无法连接桌面数据服务')
+      if (seq !== sequence.current) return
+      const message = err instanceof Error ? err.message : '无法连接桌面数据服务'
+      if (current.current) setOffline(message)
+      else setLoadError(message)
     }
   }, [])
 
   useEffect(() => {
     void refreshSnapshot()
   }, [refreshSnapshot])
+  const mode = snapshot?.meta.mode || 'local'
+  const member = mode === 'member'
+  useEffect(() => {
+    if (mode === 'local' || snapshot?.meta.cachedAt) return
+    const unsubscribe = window.studioApi.subscribe((event) => {
+      if (event.type === 'changed' || event.type === 'lost') void refreshSnapshot(true)
+    })
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const check = async () => {
+      await refreshSnapshot(true)
+      if (!stopped) timer = setTimeout(check, 12000)
+    }
+    timer = setTimeout(check, 12000)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+      unsubscribe()
+    }
+  }, [mode, snapshot?.meta.cachedAt, refreshSnapshot])
+
+  const switchTeam = (next: 'member' | 'host' | 'local') => {
+    companion('')
+    if (next === 'member') setAgent(false)
+    if (next !== 'host') setTeamOpen(false)
+    setFilterPersonId('')
+    setFilterProjectId('')
+    setEditor({ open: false, editingProject: null })
+    setOffline('')
+    setToast(null)
+    setSnapshot(null)
+    current.current = null
+    setLoadError(null)
+    void refreshSnapshot()
+  }
 
   useEffect(() => {
     if (!snapshot) return
@@ -107,36 +168,24 @@ export const App: React.FC = () => {
     }
   }, [snapshot, filterPersonId, filterProjectId])
 
-  // Global quick KPI counts for top bar
-  const topStats = useMemo(() => {
-    if (!snapshot) return { scheduledCount: 0, backlogCount: 0, overloadAlerts: 0 }
-    const projWithAllocs = new Set(snapshot.allocations.map((a) => a.projectId))
-    const scheduledCount = snapshot.projects.filter((p) => projWithAllocs.has(p.id)).length
-    const backlogCount = snapshot.projects.length - scheduledCount
+  const overloadCount = useMemo(
+    () => (snapshot?.settings.showOverload ? insights(snapshot).overload.length : 0),
+    [snapshot]
+  )
 
-    const projectsById = new Map(snapshot.projects.map((p) => [p.id, p]))
-    const peopleById = new Map(snapshot.people.map((p) => [p.id, p]))
-    const checkedKeys = new Set<string>()
-    let overloadAlerts = 0
-    for (const a of snapshot.allocations) {
-      const k = `${a.personId}|${a.date}`
-      if (checkedKeys.has(k)) continue
-      checkedKeys.add(k)
-      const person = peopleById.get(a.personId)
-      if (!person) continue
-      const summary = computePersonDaySummary({
-        person,
-        date: a.date,
-        workdays: snapshot.settings.workdays,
-        allocations: snapshot.allocations,
-        projectsById
-      })
-      if (summary.status === 'overload' || summary.status === 'non_workday_conflict') {
-        overloadAlerts += 1
-      }
+  async function retryConnection() {
+    setRetrying(true)
+    try {
+      if (snapshot?.meta.cachedAt) {
+        const r = await window.studioApi.team({ action: 'resume' })
+        if (!r.ok) return showToast(r.error || '主机仍不可用，继续显示快照', true)
+        switchTeam('member')
+        showToast('已重新连接工作区')
+      } else await refreshSnapshot()
+    } finally {
+      setRetrying(false)
     }
-    return { scheduledCount, backlogCount, overloadAlerts }
-  }, [snapshot])
+  }
 
   const handleSavePerson = async (payload: SavePersonPayload): Promise<boolean> => {
     const res = await window.studioApi.savePerson(payload)
@@ -160,9 +209,7 @@ export const App: React.FC = () => {
     return true
   }
 
-  const handleSaveProject = async (
-    payload: SaveProjectPayload
-  ): Promise<{ ok: boolean; error?: string }> => {
+  const handleSaveProject = async (payload: SaveProjectPayload): Promise<{ ok: boolean; error?: string }> => {
     const res = await window.studioApi.saveProject(payload)
     if (!res.ok) {
       showToast(res.error ?? '保存项目失败', true)
@@ -184,24 +231,34 @@ export const App: React.FC = () => {
       return
     }
     await refreshSnapshot()
-    showToast(successMsg, false, undoPrevious)
+    showToast(
+      successMsg,
+      false,
+      undoPrevious && res.data ? { ...undoPrevious, expectedUpdatedAt: res.data.updatedAt } : null
+    )
   }
 
   const handleUndo = async () => {
-    const undoPayload = toast?.undoPayload
-    if (!undoPayload) return
     setToast(null)
-    const res = await window.studioApi.saveProject(undoPayload)
+    const res = await window.studioApi.work({ kind: 'undo' })
+    if (!res.ok) return showToast(res.error || '撤销失败', true)
+    await refreshSnapshot()
+    showToast('已撤销上次操作')
+  }
+
+  const batch = async (projects: SaveProjectPayload[]) => {
+    const res = await window.studioApi.work({ kind: 'batch', projects })
     if (!res.ok) {
-      showToast(res.error ?? '撤销失败', true)
-      return
+      showToast(res.error || '批量更新失败', true)
+      return false
     }
     await refreshSnapshot()
-    showToast('已撤销上一次拖拽排期')
+    showToast('已更新 ' + projects.length + ' 个项目')
+    return true
   }
 
   const handleDeleteProject = async (project: Project): Promise<boolean> => {
-    const res = await window.studioApi.deleteProject(project.id)
+    const res = await window.studioApi.deleteProject(project.id, project.updatedAt)
     if (!res.ok) {
       showToast(res.error ?? '删除项目失败', true)
       return false
@@ -223,23 +280,25 @@ export const App: React.FC = () => {
   }
 
   const handleLoadDemo = async (): Promise<boolean> => {
-    setDemoBusy(true)
     const res = await window.studioApi.loadDemoData()
-    setDemoBusy(false)
     if (!res.ok || !res.data) {
       showToast(res.error ?? '导入示例数据失败', true)
       return false
     }
-    setSnapshot(res.data)
+    await refreshSnapshot()
     showToast('已导入示例数据（3 位成员、4 个项目）')
     return true
   }
 
-  const openCreateProject = (
-    initialOwnerId?: string,
-    initialStartDate?: string,
-    initialEndDate?: string
-  ) => {
+  const openCreateProject = (initialOwnerId?: string, initialStartDate?: string, initialEndDate?: string) => {
+    if (snapshot?.meta.cachedAt) {
+      showToast('离线排期仅供查看', true)
+      return
+    }
+    if (member && !snapshot?.people.length) {
+      showToast('请先联系管理员添加设计师', true)
+      return
+    }
     if (!snapshot || snapshot.people.length === 0) {
       showToast('请先新增至少一位团队成员，再新建项目', true)
       setPeopleModalOpen(true)
@@ -263,14 +322,33 @@ export const App: React.FC = () => {
     })
   }
 
+  const teamModal = teamOpen && (
+    <TeamModal
+      joinDirect={joinDirect}
+      onClose={() => {
+        setJoinDirect(false)
+        setTeamOpen(false)
+      }}
+      onSwitch={(next, message) => {
+        setJoinDirect(false)
+        switchTeam(next)
+        if (message) showToast(message)
+      }}
+    />
+  )
   if (loadError) {
     return (
       <div className="empty-state" style={{ height: '100%' }}>
+        <Pai size={64} mood="quiet" />
         <div className="empty-state-title">数据加载失败</div>
         <p className="empty-state-desc">{loadError}</p>
         <button type="button" className="btn btn-primary" onClick={() => void refreshSnapshot()}>
           重试加载
         </button>
+        <button className="btn" onClick={() => setTeamOpen(true)}>
+          管理协作连接
+        </button>
+        {teamModal}
       </div>
     )
   }
@@ -278,7 +356,8 @@ export const App: React.FC = () => {
   if (!snapshot) {
     return (
       <div className="empty-state" style={{ height: '100%' }}>
-        <div className="empty-state-desc">正在加载本地 SQLite 排期数据...</div>
+        <Pai size={64} mood="loading" />
+        <div className="empty-state-desc">正在加载工作区…</div>
       </div>
     )
   }
@@ -289,14 +368,7 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-left">
-          <div className="brand">
-            <div className="brand-mark">SP</div>
-            <div>
-              <div className="brand-title">Studio Planner</div>
-              <div className="brand-sub">团队项目排期工作室</div>
-            </div>
-          </div>
-
+          <CalendarBrand today={snapshot.meta.today} />
           <nav
             ref={navSlider.containerRef as React.RefObject<HTMLElement>}
             className="nav-tabs has-slider"
@@ -316,6 +388,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'timeline' ? 'active' : ''}`}
+              aria-pressed={activeTab === 'timeline'}
               onClick={() => setActiveTab('timeline')}
             >
               <CalendarRange size={15} />
@@ -324,6 +397,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'gantt' ? 'active' : ''}`}
+              aria-pressed={activeTab === 'gantt'}
               onClick={() => setActiveTab('gantt')}
             >
               <GanttChart size={15} />
@@ -332,6 +406,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'kanban' ? 'active' : ''}`}
+              aria-pressed={activeTab === 'kanban'}
               onClick={() => setActiveTab('kanban')}
             >
               <KanbanSquare size={15} />
@@ -340,115 +415,216 @@ export const App: React.FC = () => {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'projects' ? 'active' : ''}`}
+              aria-pressed={activeTab === 'projects'}
               onClick={() => setActiveTab('projects')}
             >
               <FolderKanban size={15} />
               项目库
-              <span className="count-pill tabular">{snapshot.projects.length}</span>
             </button>
           </nav>
-
-          <div className="topbar-stats tabular">
-            <span className="stat-chip">已排 {topStats.scheduledCount}</span>
-            <span className="stat-chip">待排 {topStats.backlogCount}</span>
-            {snapshot.settings.showOverload && topStats.overloadAlerts > 0 && (
-              <span className="stat-chip danger">
-                <AlertTriangle size={12} />
-                超负荷 {topStats.overloadAlerts} 处
-              </span>
-            )}
-          </div>
         </div>
 
         <div className="topbar-actions">
           <button
             type="button"
+            className={'btn ' + (offline ? 'team-offline' : mode !== 'local' ? 'team-online' : '')}
+            onClick={() => setTeamOpen(true)}
+            title="局域网协作与成员邀请"
+          >
+            <Network size={15} />
+            {offline ? '连接中断' : member ? '团队协作' : mode === 'host' ? '共享中' : '协作'}
+          </button>
+          {!member && (
+            <>
+              <button
+                type="button"
+                className="btn compact-action"
+                title="人员管理"
+                aria-label="人员管理"
+                onClick={() => setPeopleModalOpen(true)}
+              >
+                <Users size={15} />
+                <span>人员管理</span>
+              </button>
+              <button
+                type="button"
+                className="btn compact-action"
+                aria-label="设置"
+                onClick={() => setSettingsModalOpen(true)}
+                title="工作日与数据设置"
+              >
+                <Settings size={15} />
+                <span>设置</span>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
             className="btn btn-primary"
+            disabled={!!snapshot.meta.cachedAt}
             onClick={() => openCreateProject()}
           >
             <Plus size={15} />
             新建项目
           </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setPeopleModalOpen(true)}
-          >
-            <Users size={15} />
-            人员管理
-            <span className="count-pill tabular">{snapshot.people.length}</span>
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setSettingsModalOpen(true)}
-            title="工作日与数据设置"
-          >
-            <Settings size={15} />
-            设置
-          </button>
         </div>
       </header>
 
-      <main className="main-content">
-        <div key={activeTab} className="view-stage">
-        {activeTab === 'timeline' && (
-          <TimelineView
-            people={snapshot.people}
-            projects={snapshot.projects}
-            allocations={snapshot.allocations}
-            settings={snapshot.settings}
-            today={snapshot.meta.today}
-            filterPersonId={filterPersonId}
-            filterProjectId={filterProjectId}
-            onFilterPersonChange={setFilterPersonId}
-            onFilterProjectChange={setFilterProjectId}
-            onOpenProject={(proj, date) => openEditProject(proj, date)}
-            onQuickCreateRange={(personId, start, end) =>
-              openCreateProject(personId, start, end)
-            }
-            onDirectSaveProject={handleDirectSaveProject}
-            onOpenPeopleModal={() => setPeopleModalOpen(true)}
-            onLoadDemo={() => void handleLoadDemo()}
-            demoBusy={demoBusy}
-          />
-        )}
-        {activeTab === 'gantt' && (
-          <ProjectGanttView
-            people={snapshot.people}
-            projects={snapshot.projects}
-            allocations={snapshot.allocations}
-            settings={snapshot.settings}
-            today={snapshot.meta.today}
-            onOpenProject={(proj) => openEditProject(proj)}
-          />
-        )}
-        {activeTab === 'kanban' && (
-          <KanbanBoardView
-            people={snapshot.people}
-            projects={snapshot.projects}
-            allocations={snapshot.allocations}
-            onOpenProject={(proj) => openEditProject(proj)}
-            onChangeProjectStatus={(payload, undo, msg) =>
-              handleDirectSaveProject(payload, undo, msg)
-            }
-          />
-        )}
-        {activeTab === 'projects' && (
-          <ProjectListView
-            people={snapshot.people}
-            projects={snapshot.projects}
-            allocations={snapshot.allocations}
-            onCreateProject={() => openCreateProject()}
-            onEditProject={(proj) => openEditProject(proj)}
-            onDeleteProject={(proj) => setPendingDeleteProject(proj)}
-          />
-        )}
+      {teamModal}
+      {offline && (
+        <div role="alert" className="team-notice">
+          {offline} · 请保留未保存的内容，恢复后再提交。
+          <button disabled={retrying} onClick={retryConnection}>
+            {retrying ? '连接中…' : '立即重试'}
+          </button>
         </div>
-      </main>
+      )}
+      <Profile.Provider value={snapshot.meta.profile || 'local'}>
+        <WorkTools
+          key={snapshot.meta.profile || mode}
+          data={snapshot}
+          paused={teamOpen || !!tool || peopleModalOpen || settingsModalOpen}
+          guide={() => companion('guide')}
+          ai={() => companion('ai')}
+          agent={agent}
+          overload={overloadCount}
+          view={activeTab}
+          editing={editor.open ? editor.editingProject?.id || 'new' : undefined}
+          onOpen={(p) => openEditProject(p)}
+          refresh={refreshSnapshot}
+          message={showToast}
+          team={() => setTeamOpen(true)}
+        />
+        {snapshot.meta.cachedAt && (
+          <div className="team-notice">
+            离线只读 · {new Date(snapshot.meta.cachedAt).toLocaleString()} 的排期快照 · 图片需联网查看
+            <button disabled={retrying} onClick={retryConnection}>
+              {retrying ? '连接中…' : '重新连接'}
+            </button>
+          </div>
+        )}
+        <main className="main-content">
+          <div key={activeTab} className="view-stage">
+            {activeTab === 'timeline' && !snapshot.people.length && (
+              <Start
+                member={member}
+                local={mode === 'local'}
+                people={() => setPeopleModalOpen(true)}
+                team={() => {
+                  setJoinDirect(true)
+                  setTeamOpen(true)
+                }}
+                guide={() => companion('guide')}
+              />
+            )}
+            {activeTab === 'timeline' &&
+              snapshot.people.length > 0 &&
+              !snapshot.allocations.length &&
+              !snapshot.meta.cachedAt && (
+                <FirstTip
+                  key={snapshot.meta.profile || mode}
+                  empty={!snapshot.projects.length}
+                  create={() => openCreateProject()}
+                  guide={() => companion('guide')}
+                />
+              )}
+            {activeTab === 'timeline' && snapshot.people.length > 0 && (
+              <TimelineView
+                people={snapshot.people}
+                projects={snapshot.projects}
+                allocations={snapshot.allocations}
+                settings={snapshot.settings}
+                today={snapshot.meta.today}
+                filterPersonId={filterPersonId}
+                filterProjectId={filterProjectId}
+                onFilterPersonChange={(id) => {
+                  localStorage.setItem('studio.' + (snapshot.meta.profile || 'local') + '.filterPersonId', id)
+                  setFilterPersonId(id)
+                }}
+                onFilterProjectChange={(id) => {
+                  localStorage.setItem(
+                    'studio.' + (snapshot.meta.profile || 'local') + '.filterProjectId',
+                    id
+                  )
+                  setFilterProjectId(id)
+                }}
+                onOpenProject={(proj, date) => openEditProject(proj, date)}
+                onQuickCreateRange={(personId, start, end) => openCreateProject(personId, start, end)}
+                onBatch={batch}
+                onDirectSaveProject={handleDirectSaveProject}
+              />
+            )}
+            {activeTab === 'gantt' && (
+              <ProjectGanttView
+                people={snapshot.people}
+                projects={snapshot.projects}
+                allocations={snapshot.allocations}
+                settings={snapshot.settings}
+                today={snapshot.meta.today}
+                onOpenProject={(proj) => openEditProject(proj)}
+              />
+            )}
+            {activeTab === 'kanban' && (
+              <KanbanBoardView
+                people={snapshot.people}
+                projects={snapshot.projects}
+                allocations={snapshot.allocations}
+                onOpenProject={(proj) => openEditProject(proj)}
+                onChangeProjectStatus={(payload, undo, msg) => handleDirectSaveProject(payload, undo, msg)}
+              />
+            )}
+            {activeTab === 'projects' && (
+              <ProjectListView
+                people={snapshot.people}
+                projects={snapshot.projects}
+                allocations={snapshot.allocations}
+                onCreateProject={() => openCreateProject()}
+                onEditProject={(proj) => openEditProject(proj)}
+                onDeleteProject={(proj) => setPendingDeleteProject(proj)}
+              />
+            )}
+          </div>
+        </main>
+        {tool === 'guide' && (
+          <Practice
+            close={() => companion('')}
+            label={
+              snapshot.meta.cachedAt
+                ? '返回工作区'
+                : !snapshot.people.length
+                  ? member
+                    ? '返回工作区'
+                    : '添加成员'
+                  : !snapshot.projects.length
+                    ? '新建项目'
+                    : '回到时间轴'
+            }
+            start={() => {
+              companion('')
+              setActiveTab('timeline')
+              if (snapshot.meta.cachedAt) return
+              if (!snapshot.people.length) {
+                if (!member) setPeopleModalOpen(true)
+              } else if (!snapshot.projects.length) openCreateProject()
+            }}
+          />
+        )}
+        {tool === 'ai' && (
+          <AssistantPanel
+            data={snapshot}
+            status={setAgent}
+            close={() => companion('')}
+            open={(p) => {
+              companion('')
+              openEditProject(p)
+            }}
+          />
+        )}
+      </Profile.Provider>
 
       {editor.open && (
         <ProjectEditorDrawer
+          readOnly={!!snapshot.meta.cachedAt}
           editingProject={editor.editingProject}
           initialOwnerId={editor.initialOwnerId}
           initialStartDate={editor.initialStartDate}
@@ -482,7 +658,8 @@ export const App: React.FC = () => {
           dbPath={snapshot.meta.dbPath}
           attachmentsDir={snapshot.meta.attachmentsDir}
           appVersion={snapshot.meta.appVersion}
-          canLoadDemo={canLoadDemo}
+          canLoadDemo={canLoadDemo && mode === 'local'}
+          sharing={mode === 'host'}
           onSaveSettings={handleSaveSettings}
           onLoadDemo={handleLoadDemo}
           onClose={() => setSettingsModalOpen(false)}
@@ -494,7 +671,8 @@ export const App: React.FC = () => {
           title="确认删除项目"
           description={
             <p style={{ margin: 0 }}>
-              确定要删除项目「<strong>{pendingDeleteProject.name}</strong>」吗？该项目及其关联的全部每日分配与图片附件将被一并删除。
+              确定要删除项目「<strong>{pendingDeleteProject.name}</strong>
+              」吗？项目和排期将从列表移除，历史版本与原图保留以供恢复。
             </p>
           }
           confirmLabel="确认删除"
@@ -512,6 +690,7 @@ export const App: React.FC = () => {
 
       {toast && (
         <div className={`toast-banner ${toast.isError ? 'error' : ''}`} role="status">
+          <Pai size={28} mood={toast.isError ? 'quiet' : 'happy'} />
           <span>{toast.message}</span>
           {toast.undoPayload && (
             <button type="button" className="toast-undo-btn" onClick={() => void handleUndo()}>

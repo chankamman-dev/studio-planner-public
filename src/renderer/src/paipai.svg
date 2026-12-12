@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <clipPath id="pai-tile"><rect width="128" height="128" rx="31"/></clipPath>
+    <linearGradient id="pai-blue" x2=".72" y2="1">
+      <stop stop-color="#5666FF"/><stop offset="1" stop-color="#3245E3"/>
+    </linearGradient>
+    <linearGradient id="pai-shell" x1=".54" x2=".54" y2="1">
+      <stop stop-color="#FFFFFC"/><stop offset=".72" stop-color="#F7F9FF"/><stop offset="1" stop-color="#D3DEFF"/>
+    </linearGradient>
+    <linearGradient id="pai-glass" x2=".22" y2="1">
+      <stop stop-color="#273356"/><stop offset="1" stop-color="#10162D"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#pai-tile)">
+    <rect class="pai-background" width="128" height="128" fill="url(#pai-blue)"/>
+    <g class="pai-head">
+      <g transform="rotate(-8 64 68)">
+        <rect x="12" y="26" width="104" height="93" rx="23" fill="#ACBEFF"/>
+        <rect x="12" y="23" width="104" height="92" rx="22" fill="url(#pai-shell)"/>
+        <path fill="#FF7759" d="M12 51V44Q12 23 34 23H94Q116 23 116 44V51Z"/>
+        <g class="pai-tabs" stroke="#CC493B" stroke-width="5" fill="#FCFCFF">
+          <path d="M32 24V31a9 9 0 0 0 18 0V24 M78 24V31a9 9 0 0 0 18 0V24" fill="#CC493B"/>
+          <rect x="33" y="9" width="16" height="29" rx="8" stroke="none"/>
+          <rect x="79" y="9" width="16" height="29" rx="8" stroke="none"/>
+        </g>
+        <g class="pai-page">
+          <path fill="url(#pai-shell)" d="M12 51H116V93Q116 115 94 115H34Q12 115 12 93Z"/>
+          <rect x="22" y="60" width="84" height="45" rx="21" fill="url(#pai-glass)"/>
+          <g class="pai-eyes" fill="#ACFFEF">
+            <rect class="pai-left" x="41" y="72" width="12" height="21" rx="6"/>
+            <rect class="pai-right" x="75" y="72" width="12" height="21" rx="6"/>
+          </g>
+          <path class="pai-smile" d="M39 86Q47 70 55 86 M73 86Q81 70 89 86" stroke="#ACFFEF" stroke-width="7" stroke-linecap="round" opacity="0"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

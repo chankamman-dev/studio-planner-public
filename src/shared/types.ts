@@ -55,6 +55,7 @@ export interface Person {
 }
 
 export interface Project {
+  items?: FigureSku[]
   id: string
   name: string
   ownerId: string
@@ -109,6 +110,12 @@ export interface WorkspaceSnapshot {
   allocations: Allocation[]
   settings: AppSettings
   meta: {
+    revision?: string
+    activity?: Activity[]
+    profile?: string
+    cachedAt?: string
+    backupError?: string
+    mode?: 'host' | 'member' | 'local'
     dbPath: string
     attachmentsDir: string
     appVersion: string
@@ -125,6 +132,8 @@ export interface DraftAllocation {
 }
 
 export interface SaveProjectPayload {
+  items?: FigureSku[]
+  expectedUpdatedAt?: string
   id?: string
   name: string
   ownerId: string
@@ -218,4 +227,75 @@ export interface GeneratedScheduleResult {
   unscheduledMinutes: number
   insufficientCapacity: boolean
   workdayCount: number
+}
+
+export type TeamCommand =
+  | { action: 'cache' | 'status' | 'stop' | 'leave' | 'resume' | 'forget' }
+  | { action: 'host'; address: string }
+  | { action: 'invite'; name: string }
+  | { action: 'revoke'; id: string }
+  | { action: 'join' | 'inspect'; invitation: string }
+  | { action: 'cancelInvite' }
+
+export interface TeamStatus {
+  mode: 'host' | 'member' | 'local'
+  addresses: string[]
+  networks: { name:string; address:string; virtual:boolean }[]
+  previousAddress?:string
+  target?:string
+  pending?:{name:string;expires:number;code:string}
+  offline:boolean
+  cacheAvailable:boolean
+  address?: string
+  name?: string
+  remembered?: string
+  invitation?: string
+  members: Array<{ id: string; name: string; online: boolean }>
+}
+
+export interface ReviewRound {
+  id: string
+  stage: string
+  sent: string
+  feedback: string
+  notes: string
+  hours: number
+  images: string[]
+}
+export interface FigureSku {
+  id: string
+  name: string
+  ownerId: string
+  hours: number
+  status: string
+  images: string[]
+  rounds: ReviewRound[]
+}
+export interface Activity {
+  id: number
+  actor: string
+  at: string
+  summary: string
+  ids: string[]
+  restorable: boolean
+}
+export interface Presence {
+  id: string
+  name: string
+  editing?: string
+  view?: string
+  x?: number
+  y?: number
+}
+export type StudioEvent = {type:'changed'} | {type:'peers'; peers:Presence[]} | {type:'lost'}
+export type WorkCommand =
+  | { kind:'batch'; projects:SaveProjectPayload[] }
+  | { kind:'undo'|'redo' }
+  | { kind:'restore'; id:number; revision:string }
+  | { kind:'backup'|'backups' }
+  | { kind:'history'; before?:number }
+export interface WorkResult {
+  history?:Activity[]
+  backups?:string[]
+  path?:string
 }

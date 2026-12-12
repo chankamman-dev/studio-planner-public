@@ -26,3 +26,9 @@ attachments/
 *.pem
 *.pfx
 *.p12
+
+team.dat
+team.dat.tmp
+offline.dat*
+daily-backups/
+assistant.dat*

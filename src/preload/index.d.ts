@@ -1,4 +1,11 @@
+import type { AiCommand, AiResult } from '../shared/insights'
 import type {
+  StudioEvent,
+  Presence,
+  WorkCommand,
+  WorkResult,
+  TeamCommand,
+  TeamStatus,
   AppSettings,
   IpcResult,
   Person,
@@ -10,12 +17,17 @@ import type {
 } from '../shared/types'
 
 export interface StudioApi {
+  assistant: (cmd: AiCommand) => Promise<IpcResult<AiResult>>
+  work: (cmd: WorkCommand) => Promise<IpcResult<WorkResult>>
+  move: (p: Partial<Presence>) => void
+  subscribe: (fn: (event: StudioEvent) => void) => () => void
   checkForUpdates: () => Promise<void>
-  getSnapshot: () => Promise<IpcResult<WorkspaceSnapshot>>
+  team: (cmd: TeamCommand) => Promise<IpcResult<TeamStatus>>
+  getSnapshot: (since?: string) => Promise<IpcResult<WorkspaceSnapshot | null>>
   savePerson: (payload: SavePersonPayload) => Promise<IpcResult<Person>>
   deletePerson: (personId: string) => Promise<IpcResult<void>>
   saveProject: (payload: SaveProjectPayload) => Promise<IpcResult<Project>>
-  deleteProject: (projectId: string) => Promise<IpcResult<void>>
+  deleteProject: (projectId: string, expected: string) => Promise<IpcResult<void>>
   saveSettings: (settings: AppSettings) => Promise<IpcResult<AppSettings>>
   loadDemoData: () => Promise<IpcResult<WorkspaceSnapshot>>
   pickImages: () => Promise<IpcResult<ProjectImage[]>>
