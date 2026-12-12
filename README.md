@@ -1,80 +1,59 @@
-# Studio Planner — 团队项目排期工作室
+<p align="center">
+  <img src="docs/showcase/cover.png" width="100%" alt="Studio Planner · 手办与盲盒设计团队的项目排期工具">
+</p>
 
-面向手办 / 盲盒模型设计团队的离线 Windows 桌面排期软件（Electron + React + TypeScript + SQLite）。
+<p align="center">
+  <a href="https://github.com/chankamman-dev/studio-planner-public/releases/download/v0.6.0/Studio-Planner-Setup-0.6.0-x64.exe"><img src="docs/showcase/download.png" width="28%" alt="下载 Studio Planner 0.6.0 · Windows x64"></a>
+  &nbsp;
+  <a href="#quick-start"><img src="docs/showcase/start.png" width="19%" alt="快速上手"></a>
+  &nbsp;
+  <a href="#beta"><img src="docs/showcase/beta.png" width="19%" alt="协作预览"></a>
+</p>
 
-## 核心功能
+<p align="center">
+  <a href="https://github.com/chankamman-dev/studio-planner-public/releases/tag/v0.6.0">v0.6.0 正式版</a> · Windows x64 · 离线使用 · <a href="https://github.com/chankamman-dev/studio-planner-public/releases">版本记录</a>
+</p>
 
-### 1. 四种互补视图（共享同一本机 SQLite 数据库）
-- **人员时间轴（主视图）**：
-  - 跨月连续横向滚动资源甘特图，顶部固定「年月 + 日期/星期」双层表头与今日蓝色竖线。
-  - 支持 **周 / 双周 / 月 / 季度** 档位、缩放滑块、**`Ctrl + 滚轮` 围绕光标平滑缩放**（CSS 变量 `--dw` 驱动零重绘缩放）与 **自适应视口**。
-  - **可收起的左侧「项目排期池」**：支持一键收起为贴边展开条，卡片展示等级、进度、SKU 及送审/截止/红蜡节点；直接将卡片拖入右侧成员行即可排期或添加多人协作。
-  - **直觉式拖拽操控**：左右拖动条体改期、上下跨行拖给他人改派、拖动条体两端拉长或缩短工期、空白区横拉框选新建项目，所有拖拽均支持顶部一键「撤销」。
-  - **排期条快捷备注与协作**：悬停排期条可直接点击 **`备注`** 补充阶段标签（如 `模型R1反馈修改`）或点击 **`+ 协作`** 快速加人。
-  - **底部信息区**：内置「舒适 / 紧凑」行密度切换、「团队每日总负荷」汇总行与可折叠的「进行中排期项目总览」视觉卡槽。
-- **项目甘特图**：按项目为行，直观展示跨月总工期、多位协作成员子条、红线截止日与关键里程碑节点。
-- **进度看板**：按研发阶段 5 列分组呈现大封面图卡片，支持**跨列拖拽直接更新项目进度**。
-- **项目库**：高密度结构化表格，支持按关键字、进度、IP、成员与「仅看未排满/待定」筛选。
+![人员时间轴，展示五位设计师的两周排期、待排卡片和每日团队负荷](docs/showcase/timeline.png)
 
-### 2. 单项目多人协作 & SKU 客观工时/交期评估
-- **8 小时标准工作日**：默认每人每日 8h（480 分钟，0.5 小时步长，内部整数分钟计算，支持按成员单独调整）。
-- **SKU 客观需求估算**：支持 `SKU 款数 × 单款标准工时`（内置雕像化 40h / 长型体·搪胶毛绒 32h / 可爱捏 24h / 萌粒 16h 预设）自动算出客观总工时，拖拽改期绝不覆盖需求总量。
-- **独立截止日 & 关键节点（Milestones）**：将项目硬截止日、R1/R2 送审、红蜡下放等节点从个人排期条中解耦，自动输出「人力与交期客观评估」（剩余工作日上限、缺口人天/款数、单人预计顺延日期与建议最少协作人数），支持一键分配协作成员补齐缺口。
+## 一张排期表，四种看法
 
-### 3. 离线参考图附件（自动缩略图缓存）
-- 编辑项目时支持 **点击选图、拖入图片文件、直接 `Ctrl + V` 粘贴截图**。
-- 原图离线保存在 `%APPDATA%\Studio Planner\attachments\`，主进程通过 Electron 原生 `nativeImage` 自动生成轻量缩略图（`attachments/thumbs/`）供各视图流畅加载，点击图片仍可打开高清大图灯箱预览。
+从头雕、拆件到送审和红蜡下放，**人员时间轴**告诉你谁还有空档。切到项目视角，可以核对交期、跟进返修，或找出还没排够工时的款式。
 
----
+| [项目甘特](docs/showcase/gantt.png) | [进度看板](docs/showcase/board.png) | [项目库](docs/showcase/projects.png) |
+| :--- | :--- | :--- |
+| [![按项目对照工期、送审节点和截止日](docs/showcase/gantt.png)](docs/showcase/gantt.png) | [![按研发阶段排列的项目卡片](docs/showcase/board.png)](docs/showcase/board.png) | [![项目列表和剩余工时](docs/showcase/projects.png)](docs/showcase/projects.png) |
+| 对照工期和截止线，检查送审前还剩几天。 | 拖动卡片更新进度，查看哪些款式还在修改。 | 按 IP、成员或进度筛选，核对计划和已排工时。 |
 
-## 项目目录结构
+<a name="quick-start"></a>
 
-```text
-studio-planner/
-├─ build/                    # 应用图标（icon.ico / icon.png）
-├─ scripts/                  # 构建辅助脚本（图标生成）
-├─ src/
-│  ├─ main/                  # Electron 主进程（SQLite 数据库、附件缩略图、IPC、窗口管理）
-│  ├─ preload/               # 安全隔离 Preload 桥接（contextIsolation + sandbox）
-│  ├─ shared/                # 纯函数领域层（日期/时区、排期引擎、可行性评估、时间轴计算及单元测试）
-│  └─ renderer/              # React + TypeScript 桌面界面（四视图、项目抽屉、人员/设置弹窗、灯箱）
-├─ electron.vite.config.ts   # electron-vite 构建配置
-├─ electron-builder.yml      # Windows x64 NSIS 打包配置
-├─ vitest.config.mts         # 单元测试配置
-└─ package.json / package-lock.json
-```
+## 快速上手
 
----
+1. **建好团队**　安装 [Windows x64 正式版](https://github.com/chankamman-dev/studio-planner-public/releases/tag/v0.6.0)，在「人员管理」添加设计师，填写每人每天可用的工时。
+2. **估算工作量**　新建项目，填入款数和单款工时。例如 6 款 × 24 小时，共需 144 小时。再设置送审节点和截止日。
+3. **排进时间轴**　把待排项目拖到成员对应的日期。拖动两端调整工期，若还有缺口，打开项目添加分工。
 
-## 开发、测试与 Windows 打包命令
+> **想先试一试？** 空白工作区可以加载 3 人、4 个项目的示例。本文配图使用虚构数据，点击图片可放大查看。
 
-环境要求：**Node.js v22 LTS**（直接使用 Electron 内置 Node 运行时的原生 `node:sqlite`，无需 Visual Studio C++ 编译环境）。
+<a name="beta"></a>
 
-> Windows PowerShell 如受执行策略限制无法直接调用 `npm`，请使用 `npm.cmd`。
+## 协作预览
 
-```powershell
-# 1. 安装依赖
-npm.cmd install
+**[v0.7.0 Beta 4 开发分支](https://github.com/chankamman-dev/studio-planner-public/tree/codex/lan-collaboration)** 支持办公室局域网共享。管理员从一台 Windows 电脑邀请成员，同事可以共同编辑项目，查看谁正在修改同一份排期。
 
-# 2. TypeScript 类型检查
-npm.cmd run typecheck
+测试版还增加了逐款送审记录、批量改派、Excel 导入导出和小拍助手。模型问答与只读 MCP 接入均需手动开启。上方的 **0.6.0 安装包**提供本机版功能。
 
-# 3. 运行单元测试（日期、多人排期、SKU 交期评估、时间轴拖拽、SQLite 持久化）
-npm.cmd test
+[查看协作与助手指南](https://github.com/chankamman-dev/studio-planner-public/blob/codex/lan-collaboration/LAN.md)　·　[对比两个版本](https://github.com/chankamman-dev/studio-planner-public/compare/main...codex/lan-collaboration)
 
-# 4. 开发模式启动（使用独立的 Studio Planner Dev 数据库）
-npm.cmd run dev
+## 使用与开发
 
-# 5. 构建 Windows x64 完整 NSIS 安装包
-npm.cmd run build:win
-```
+[使用详解](docs/guide.md)　·　[开发、测试与打包](docs/guide.md#本地开发)　·　[提交问题](https://github.com/chankamman-dev/studio-planner-public/issues)
 
----
+<details>
+<summary>数据保存在哪里？如何备份和更新？</summary>
 
-## 安装与更新
+正式版数据保存在 <code>%APPDATA%\Studio Planner</code>。备份前先退出应用，再复制整个目录。请把备份留在自己的设备上。
 
-从 [GitHub Releases](https://github.com/chankamman-dev/studio-planner-public/releases) 下载 Windows x64 安装包。应用启动后会检查更新，也可以在「设置 → 检查更新」手动检查。确认后下载，下载完成后可选择立即重启安装或稍后处理。
+可从「设置 → 检查更新」获取新版本。当前安装包未签名，请从本仓库的 [Releases](https://github.com/chankamman-dev/studio-planner-public/releases) 下载。
 
-正式版数据位于 `%APPDATA%\Studio Planner`。手动备份前先退出应用，再复制 `studio-planner.sqlite` 和 `attachments`。公开仓库不保存实际项目、人员或附件。
-
-发布新版本时提升 `package.json` 和锁文件中的版本号，运行 `npm.cmd run build:win`，以 `v<版本号>` 创建 GitHub Release 并一并上传安装程序、`latest.yml` 和 `.blockmap`。上传完毕后再公开发布。当前安装包未进行 Authenticode 签名，更新来源为此仓库的 HTTPS Releases，下载时校验发布清单中的 SHA-512。
+</details>
