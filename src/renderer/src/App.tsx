@@ -1,9 +1,15 @@
+import { useWorkspaceNavigation } from './utils/navigation'
+import { ProjectInteractions } from './components/ProjectInteractions'
+import type { EditorIntent } from './utils/projectActions'
+import { rememberOrigin } from './utils/motion'
 import { CalendarBrand, Pai } from './components/Pai'
 import { WorkTools } from './components/WorkTools'
 import { Profile } from './utils/preferences'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CalendarRange,
+  Focus,
+  Minimize2,
   FolderKanban,
   GanttChart,
   Info,
@@ -35,18 +41,17 @@ import { SettingsModal } from './components/SettingsModal'
 import { TimelineView } from './components/TimelineView'
 import { useSlidingIndicator } from './utils/useSlidingIndicator'
 
-type ActiveTab = 'timeline' | 'gantt' | 'kanban' | 'projects'
-
 interface EditorState {
   open: boolean
   editingProject: Project | null
   initialOwnerId?: string
   initialStartDate?: string
   initialEndDate?: string
-  focusDate?: string | null
+  intent?: EditorIntent
 }
 
 interface ToastState {
+  id: number
   message: string
   isError?: boolean
   undoPayload?: SaveProjectPayload | null
@@ -61,7 +66,9 @@ export const App: React.FC = () => {
   const current = useRef<WorkspaceSnapshot | null>(null)
   const sequence = useRef(0)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<ActiveTab>('timeline')
+  const nav = useWorkspaceNavigation(snapshot ? snapshot.meta.profile || 'local' : undefined)
+  const { activeTab, change: setActiveTab } = nav
+  const [jump, setJump] = useState<{ date: string }>()
   const [filterPersonId, setFilterPersonId] = useState('')
   const [filterProjectId, setFilterProjectId] = useState('')
 
@@ -78,20 +85,23 @@ export const App: React.FC = () => {
   })
 
   const [toast, setToast] = useState<ToastState | null>(null)
+  const [holdToast, hold] = useState(false)
+  const toastCount = useRef(0)
   const navSlider = useSlidingIndicator(snapshot && !loadError ? activeTab : null)
 
   const showToast = useCallback(
     (message: string, isError = false, undoPayload?: SaveProjectPayload | null) => {
-      setToast({ message, isError, undoPayload })
+      hold(false)
+      setToast({ id: ++toastCount.current, message, isError, undoPayload })
     },
     []
   )
 
   useEffect(() => {
-    if (!toast) return
+    if (!toast || holdToast) return
     const timer = setTimeout(() => setToast(null), toast.undoPayload ? 5200 : 3200)
     return () => clearTimeout(timer)
-  }, [toast])
+  }, [toast, holdToast])
 
   const refreshSnapshot = useCallback(async (poll = false) => {
     const seq = ++sequence.current
@@ -149,6 +159,7 @@ export const App: React.FC = () => {
     if (next === 'member') setAgent(false)
     if (next !== 'host') setTeamOpen(false)
     setFilterPersonId('')
+    setJump(undefined)
     setFilterProjectId('')
     setEditor({ open: false, editingProject: null })
     setOffline('')
@@ -226,9 +237,10 @@ export const App: React.FC = () => {
     undoPrevious: SaveProjectPayload | null,
     successMsg: string
   ): Promise<void> => {
+    if (snapshot?.meta.cachedAt) return
     const res = await window.studioApi.saveProject(payload)
     if (!res.ok) {
-      showToast(res.error ?? '拖拽排期保存失败', true)
+      showToast(res.error ?? '更新项目失败', true)
       return
     }
     await refreshSnapshot()
@@ -309,20 +321,43 @@ export const App: React.FC = () => {
       open: true,
       editingProject: null,
       initialOwnerId,
-      initialStartDate: initialStartDate ?? snapshot.meta.today,
-      initialEndDate: initialEndDate ?? initialStartDate ?? snapshot.meta.today,
-      focusDate: null
+      initialStartDate,
+      initialEndDate: initialEndDate ?? initialStartDate,
+      intent: undefined
     })
   }
 
-  const openEditProject = (project: Project, focusDate?: string) => {
+  const openEditProject = (project: Project, intent?: EditorIntent) => {
+    nav.mark(project.id)
     setEditor({
       open: true,
       editingProject: project,
-      focusDate: focusDate ?? null
+      intent
     })
   }
 
+  function filterTimeline(projectId: string, personId: string) {
+    const prefix = 'studio.' + (snapshot?.meta.profile || 'local') + '.'
+    localStorage.setItem(prefix + 'filterProjectId', projectId)
+    localStorage.setItem(prefix + 'filterPersonId', personId)
+    setFilterPersonId(personId)
+    setFilterProjectId(projectId)
+  }
+  function locate(projectId: string, personId: string, date?: string) {
+    if (!snapshot) return
+    filterTimeline(projectId, personId)
+    const entries = projectId
+      ? snapshot.allocations
+          .filter((a) => a.projectId === projectId)
+          .map((a) => a.date)
+          .sort()
+      : []
+    nav.mark(projectId)
+    setJump({
+      date: date || entries.find((d) => d >= snapshot.meta.today) || entries.at(-1) || snapshot.meta.today
+    })
+    setActiveTab('timeline')
+  }
   const teamModal = teamOpen && (
     <TeamModal
       joinDirect={joinDirect}
@@ -366,10 +401,22 @@ export const App: React.FC = () => {
   const canLoadDemo = snapshot.people.length === 0 && snapshot.projects.length === 0
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      data-focus={nav.focused}
+      onPointerDownCapture={(event) => {
+        if (!editor.open) rememberOrigin(event.target)
+      }}
+      onKeyDownCapture={(event) => {
+        if (!editor.open && event.key === 'Enter') rememberOrigin(event.target)
+      }}
+    >
       <header className="topbar">
         <div className="topbar-left">
-          <CalendarBrand today={snapshot.meta.today} />
+          <CalendarBrand
+            today={snapshot.meta.today}
+            mood={toast?.isError || offline ? 'quiet' : toast ? 'happy' : 'idle'}
+          />
           <nav
             ref={navSlider.containerRef as React.RefObject<HTMLElement>}
             className="nav-tabs has-slider"
@@ -430,8 +477,29 @@ export const App: React.FC = () => {
         </div>
 
         <div className="topbar-actions">
+          {!!snapshot.people.length && (
+            <button
+              className="btn workspace-focus"
+              type="button"
+              aria-keyshortcuts="F8"
+              title={nav.focused ? '退出专注模式 (F8 或 Esc)' : '专注模式 (F8)'}
+              aria-label={nav.focused ? '退出专注模式' : '专注模式'}
+              aria-pressed={nav.focused}
+              onClick={nav.focus}
+            >
+              {nav.focused ? (
+                <>
+                  <Minimize2 size={15} />
+                  <span>退出专注</span>
+                </>
+              ) : (
+                <Focus size={16} />
+              )}
+            </button>
+          )}
           <button
             type="button"
+            data-team-control=""
             className={'btn ' + (offline ? 'team-offline' : mode !== 'local' ? 'team-online' : '')}
             onClick={() => setTeamOpen(true)}
             title="局域网协作与成员邀请"
@@ -456,7 +524,7 @@ export const App: React.FC = () => {
             className="btn compact-action"
             aria-label={member ? '关于' : '设置'}
             onClick={() => setSettingsModalOpen(true)}
-            title={member ? '关于 Studio Planner' : '排期规则、数据与备份、关于'}
+            title={member ? '外观与动效、关于 Studio Planner' : '排期规则、数据与备份、外观与动效、关于'}
           >
             {member ? <Info size={15} /> : <Settings size={15} />}
             <span>{member ? '关于' : '设置'}</span>
@@ -464,6 +532,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="btn btn-primary"
+            data-launch=""
             disabled={!!snapshot.meta.cachedAt}
             onClick={() => openCreateProject()}
           >
@@ -484,6 +553,15 @@ export const App: React.FC = () => {
       )}
       <Profile.Provider value={snapshot.meta.profile || 'local'}>
         <WorkTools
+          commands={{
+            focused: nav.focused,
+            focus: nav.focus,
+            change: setActiveTab,
+            create: () => openCreateProject(),
+            add: () => setPeopleModalOpen(true),
+            settings: () => setSettingsModalOpen(true),
+            locate
+          }}
           key={snapshot.meta.profile || mode}
           data={snapshot}
           paused={teamOpen || !!tool || peopleModalOpen || settingsModalOpen}
@@ -507,7 +585,13 @@ export const App: React.FC = () => {
           </div>
         )}
         <main className="main-content">
-          <div key={activeTab} className="view-stage">
+          <div
+            key={activeTab}
+            className="view-stage"
+            ref={nav.stage}
+            data-direction={nav.direction}
+            onScrollCapture={nav.remember}
+          >
             {activeTab === 'timeline' && !snapshot.people.length && (
               <Start
                 member={member}
@@ -533,6 +617,9 @@ export const App: React.FC = () => {
               )}
             {activeTab === 'timeline' && snapshot.people.length > 0 && (
               <TimelineView
+                memory={nav.memory}
+                notify={showToast}
+                readOnly={!!snapshot.meta.cachedAt}
                 people={snapshot.people}
                 projects={snapshot.projects}
                 allocations={snapshot.allocations}
@@ -540,18 +627,12 @@ export const App: React.FC = () => {
                 today={snapshot.meta.today}
                 filterPersonId={filterPersonId}
                 filterProjectId={filterProjectId}
-                onFilterPersonChange={(id) => {
-                  localStorage.setItem('studio.' + (snapshot.meta.profile || 'local') + '.filterPersonId', id)
-                  setFilterPersonId(id)
-                }}
-                onFilterProjectChange={(id) => {
-                  localStorage.setItem(
-                    'studio.' + (snapshot.meta.profile || 'local') + '.filterProjectId',
-                    id
-                  )
-                  setFilterProjectId(id)
-                }}
-                onOpenProject={(proj, date) => openEditProject(proj, date)}
+                jump={jump}
+                onJump={() => setJump(undefined)}
+                onFilterPersonChange={(id) => filterTimeline(filterProjectId, id)}
+                onFilterProjectChange={(id) => filterTimeline(id, filterPersonId)}
+                onClearFilters={() => filterTimeline('', '')}
+                onOpenProject={(proj) => openEditProject(proj)}
                 onQuickCreateRange={(personId, start, end) => openCreateProject(personId, start, end)}
                 onBatch={batch}
                 onDirectSaveProject={handleDirectSaveProject}
@@ -559,6 +640,7 @@ export const App: React.FC = () => {
             )}
             {activeTab === 'gantt' && (
               <ProjectGanttView
+                memory={nav.memory}
                 people={snapshot.people}
                 projects={snapshot.projects}
                 allocations={snapshot.allocations}
@@ -569,6 +651,7 @@ export const App: React.FC = () => {
             )}
             {activeTab === 'kanban' && (
               <KanbanBoardView
+                readOnly={!!snapshot.meta.cachedAt}
                 today={snapshot.meta.today}
                 people={snapshot.people}
                 projects={snapshot.projects}
@@ -579,6 +662,7 @@ export const App: React.FC = () => {
             )}
             {activeTab === 'projects' && (
               <ProjectListView
+                readOnly={!!snapshot.meta.cachedAt}
                 people={snapshot.people}
                 projects={snapshot.projects}
                 allocations={snapshot.allocations}
@@ -589,6 +673,14 @@ export const App: React.FC = () => {
             )}
           </div>
         </main>
+        <ProjectInteractions
+          key={'actions-' + activeTab}
+          data={snapshot}
+          open={openEditProject}
+          locate={locate}
+          create={(personId, date) => openCreateProject(personId, date, date)}
+          save={handleDirectSaveProject}
+        />
         {tool === 'guide' && (
           <Practice
             close={() => companion('')}
@@ -633,7 +725,7 @@ export const App: React.FC = () => {
           initialOwnerId={editor.initialOwnerId}
           initialStartDate={editor.initialStartDate}
           initialEndDate={editor.initialEndDate}
-          focusDate={editor.focusDate}
+          intent={editor.intent}
           today={snapshot.meta.today}
           people={snapshot.people}
           projects={snapshot.projects}
@@ -694,7 +786,15 @@ export const App: React.FC = () => {
       )}
 
       {toast && (
-        <div className={`toast-banner ${toast.isError ? 'error' : ''}`} role="status">
+        <div
+          className={`toast-banner ${toast.isError ? 'error' : ''}`}
+          key={toast.id}
+          role={toast.isError ? 'alert' : 'status'}
+          onPointerEnter={() => hold(true)}
+          onPointerLeave={() => hold(false)}
+          onFocus={() => hold(true)}
+          onBlur={() => hold(false)}
+        >
           <Pai size={28} mood={toast.isError ? 'quiet' : 'happy'} />
           <span>{toast.message}</span>
           {toast.undoPayload && (

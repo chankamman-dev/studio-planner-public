@@ -1,0 +1,197 @@
+.project-tip,
+.project-context {
+  position: fixed;
+  z-index: 105;
+  left: 0;
+  top: 0;
+  background: var(--sheet);
+  color: var(--ink-strong);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 2px 5px #17285b0e,
+    0 12px 38px #18294a21;
+  border-radius: 16px;
+  line-height: 1.5;
+  font-size: 13px;
+  animation: fly-in 0.156s var(--glide);
+}
+@keyframes fly-in {
+  from {
+    opacity: 0;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+.project-tip {
+  width: 306px;
+  padding: 14px;
+  pointer-events: none;
+}
+.tip-intro,
+.tip-info > div,
+.tip-coverage,
+.project-tip footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tip-intro > div:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.tip-intro strong {
+  font-size: 14px;
+  margin-top: 4px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-word;
+}
+.tip-intro > div:last-child span {
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.tip-cover {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-quiet);
+}
+.tip-cover img,
+.tip-cover .figure-placeholder {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.tip-cover .figure-placeholder svg {
+  width: 29px;
+  height: 29px;
+}
+.tip-info {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+  font-size: 12px;
+}
+.tip-info svg,
+.project-context button svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--ink-quiet);
+}
+.tip-info b {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-quiet);
+  margin-left: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 155px;
+}
+.tip-coverage {
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 10px;
+  background: var(--surface-quiet);
+  border-radius: 10px;
+}
+.tip-coverage .hours-meter {
+  max-width: 180px;
+  flex: 1;
+}
+.project-tip footer {
+  color: var(--ink-quiet);
+  font-size: 11px;
+  margin: 11px 2px -2px;
+  justify-content: space-between;
+}
+.project-context {
+  width: 213px;
+  padding: 6px;
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  border-radius: 14px;
+}
+.project-context button,
+.project-context header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 35px;
+  padding: 0 11px;
+  width: 100%;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  border-radius: 9px;
+}
+.project-context button:is(:focus-visible, :hover) {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  outline: none;
+}
+.project-context button:is(:focus-visible, :hover) svg,
+.project-context .right {
+  color: inherit;
+}
+.project-context .right {
+  margin-left: auto;
+}
+.project-context header {
+  font-weight: 600;
+  font-size: 12px;
+  cursor: default;
+  color: var(--ink-quiet);
+}
+.project-context header span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-context i {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-inline: 3px;
+}
+.project-context hr {
+  margin: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.project-context button.context-remove,
+.project-context .context-remove svg {
+  color: #df425e;
+}
+.project-context button.context-remove:is(:hover, :focus-visible) {
+  color: #be2344;
+  background: #ffe7ec;
+}
+
+.stage-note-edit {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.stage-note-edit > span {
+  font-weight: 500;
+  color: var(--ink-quiet);
+  overflow-wrap: anywhere;
+}
+.stage-note-edit .preset-chip[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--primary);
+}

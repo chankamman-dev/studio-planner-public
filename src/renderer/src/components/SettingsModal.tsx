@@ -22,6 +22,8 @@ import { aboutLinks, authorName, githubHandle, xHandle, type AboutLink } from '@
 import type { AppSettings, WorkResult } from '@shared/types'
 import { CompanionDialog } from './Guide'
 import { Pai } from './Pai'
+import { Appearance } from './Appearance'
+import { Paintbrush } from 'lucide-react'
 
 interface SettingsModalProps {
   settings: AppSettings
@@ -40,6 +42,7 @@ const days = [1, 2, 3, 4, 5, 6, 7]
 const pages = [
   ['排期规则', CalendarDays],
   ['数据与备份', HardDrive],
+  ['外观与动效', Paintbrush],
   ['关于', Info]
 ] as const
 type Page = (typeof pages)[number][0]
@@ -107,16 +110,24 @@ function About({
       </div>
       <div className="settings-line app-version">
         <div>
-          <strong>当前版本</strong> <span className="version-tag">v{version}</span>
+          <strong>{import.meta.env.DEV ? '开发测试版' : '当前版本'}</strong>{' '}
+          <span className="version-tag">v{version}</span>
         </div>
-        <button
-          className="btn btn-sm"
-          disabled={busy}
-          onClick={() => run(() => window.studioApi.checkForUpdates())}
-        >
-          <RefreshCw size={14} />
-          检查更新
-        </button>
+        {import.meta.env.DEV ? (
+          <span className="live-update-hint" title="界面实时刷新，主进程更新会重启开发版。请及时保存草稿。">
+            <RefreshCw size={14} />
+            跟随本地代码更新
+          </span>
+        ) : (
+          <button
+            className="btn btn-sm"
+            disabled={busy}
+            onClick={() => run(() => window.studioApi.checkForUpdates())}
+          >
+            <RefreshCw size={14} />
+            检查更新
+          </button>
+        )}
       </div>
       <div className="credit-row">
         <div className="author-info">
@@ -269,40 +280,38 @@ export function SettingsModal({
     const base = validHours ? minutes : settings.defaultDailyCapacityMinutes
     setHours(formatHours(Math.min(1440, Math.max(30, base + by))))
   }
-  const status = mode === 'host' ? '共享中' : '本机工作区'
+  const status = member ? '团队成员' : mode === 'host' ? '共享中' : '本机工作区'
   return (
-    <CompanionDialog
-      title={member ? '关于 Studio Planner' : '设置'}
-      close={close}
-      busy={busy}
-      className={'settings-modal' + (member ? ' about-only' : '')}
-    >
+    <CompanionDialog title="设置" close={close} busy={busy} className="settings-modal">
       <div className="settings-layout">
-        {!member && (
+        {
           <nav aria-label="设置分类">
-            {pages.map(([label, Icon]) => (
-              <button
-                key={label}
-                disabled={busy}
-                aria-pressed={page === label}
-                onClick={() => {
-                  clear()
-                  setPage(label)
-                }}
-              >
-                <Icon size={17} />
-                {label}
-                {label === '排期规则' && dirty && <i aria-label="有未保存的修改" />}
-              </button>
-            ))}
+            {pages
+              .filter(([label]) => !member || label === '关于' || label === '外观与动效')
+              .map(([label, Icon]) => (
+                <button
+                  key={label}
+                  disabled={busy}
+                  aria-pressed={page === label}
+                  onClick={() => {
+                    clear()
+                    setPage(label)
+                  }}
+                >
+                  <Icon size={17} />
+                  {label}
+                  {label === '排期规则' && dirty && <i aria-label="有未保存的修改" />}
+                </button>
+              ))}
             <div className="settings-scope">
               <span className={mode} />
               {status}
             </div>
           </nav>
-        )}
+        }
         <section key={page} className="settings-content" aria-label={page}>
-          {page === '排期规则' && (
+          {page === '外观与动效' && <Appearance />}
+          {page === '排期规则' && !member && (
             <>
               <div className="settings-line">
                 <h2>排期规则</h2>
@@ -410,7 +419,7 @@ export function SettingsModal({
               </div>
             </>
           )}
-          {page === '数据与备份' && (
+          {page === '数据与备份' && !member && (
             <>
               <h2>数据与备份</h2>
               <div className="settings-line backup-summary">

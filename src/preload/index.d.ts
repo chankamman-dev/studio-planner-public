@@ -18,6 +18,7 @@ import type {
 } from '../shared/types'
 
 export interface StudioApi {
+  setFrameTheme: (dark: boolean) => void
   assistant: (cmd: AiCommand) => Promise<IpcResult<AiResult>>
   work: (cmd: WorkCommand) => Promise<IpcResult<WorkResult>>
   move: (p: Partial<Presence>) => void

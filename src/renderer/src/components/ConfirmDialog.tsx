@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useId, useLayoutEffect, useRef } from 'react'
 
 interface ConfirmDialogProps {
   title: string
@@ -21,6 +21,39 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onConfirm,
   onCancel
 }) => {
+  const dialog = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  useLayoutEffect(() => {
+    const node = dialog.current!
+    const previous = document.activeElement
+    if (!node.contains(previous)) node.querySelector<HTMLButtonElement>('.panel-footer button')?.focus()
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected && !node.contains(previous))
+        previous.focus({ preventScroll: true })
+    }
+  }, [])
+  const key = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!busy) onCancel()
+    }
+    if (e.key === 'Tab') {
+      const controls = Array.from(
+        dialog.current!.querySelectorAll<HTMLElement>(
+          'button:enabled,input:enabled,textarea:enabled,select:enabled'
+        )
+      )
+      const start = controls[0],
+        end = controls.at(-1)
+      if (document.activeElement === (e.shiftKey ? start : end)) {
+        e.preventDefault()
+        e.stopPropagation()
+        ;(e.shiftKey ? end : start)?.focus()
+      }
+    }
+  }
   return (
     <div
       className="overlay overlay-center"
@@ -29,9 +62,18 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         if (e.target === e.currentTarget && !busy) onCancel()
       }}
     >
-      <div className="modal modal-sm" role="dialog" aria-modal="true">
+      <div
+        className="modal modal-sm"
+        ref={dialog}
+        onKeyDown={key}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <div className="panel-header">
-          <h3 className="panel-title">{title}</h3>
+          <h3 id={titleId} className="panel-title">
+            {title}
+          </h3>
         </div>
         <div className="panel-body">{description}</div>
         <div className="panel-footer">

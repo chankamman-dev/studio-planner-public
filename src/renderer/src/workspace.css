@@ -1307,3 +1307,5 @@ button.check-row:hover {
   color:inherit; font:inherit; overflow-wrap:anywhere;
 }
 .project-open:hover,.project-open:focus-visible {color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+
+.dev-status {color:#087c68;font-size:10px;font-weight:600;letter-spacing:-.02em;white-space:nowrap}

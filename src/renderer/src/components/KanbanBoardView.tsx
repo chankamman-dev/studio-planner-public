@@ -1,3 +1,4 @@
+import { draftFor } from '../utils/projectActions'
 import { usePreference } from '../utils/preferences'
 import React, { useMemo, useState } from 'react'
 import { Flag, Users } from 'lucide-react'
@@ -10,9 +11,10 @@ import {
   getThumbnailUrl,
   shortModelGroupLabel
 } from '../utils/projectMeta'
-import { getPoolReviewBadge } from './TimelineView'
+import { getPoolReviewBadge } from '../utils/projectNode'
 
 interface KanbanBoardViewProps {
+  readOnly?: boolean
   today: string
   people: Person[]
   projects: Project[]
@@ -76,6 +78,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
   people,
   projects,
   allocations,
+  readOnly,
   onOpenProject,
   onChangeProjectStatus
 }) => {
@@ -125,49 +128,12 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
     const pid = dragProjId
     setDragProjId(null)
     setHoverColId(null)
-    if (!pid) return
+    if (!pid || readOnly) return
     const proj = projects.find((p) => p.id === pid)
     if (!proj) return
     if (col.match(proj.status)) return
 
-    const projAllocs = (allocsByProject.get(proj.id) ?? []).map((a) => ({
-      personId: a.personId,
-      date: a.date,
-      minutes: a.minutes,
-      note: a.note ?? '',
-      tentative: Boolean(a.tentative)
-    }))
-    const base: SaveProjectPayload = {
-      id: proj.id,
-      expectedUpdatedAt: proj.updatedAt,
-      name: proj.name,
-      ownerId: proj.ownerId,
-      plannedMinutes: proj.plannedMinutes,
-      startDate: proj.startDate,
-      endDate: proj.endDate,
-      color: proj.color,
-      notes: proj.notes,
-      code: proj.code,
-      status: proj.status,
-      grade: proj.grade,
-      ip: proj.ip,
-      sku: proj.sku,
-      skuCount: proj.skuCount,
-      hoursPerSku: proj.hoursPerSku,
-      deadlineDate: proj.deadlineDate,
-      milestones: proj.milestones,
-      projectType: proj.projectType,
-      priority: proj.priority,
-      launchMonth: proj.launchMonth,
-      redWaxDate: proj.redWaxDate,
-      cargoDate: proj.cargoDate,
-      illustrator: proj.illustrator,
-      projectManager: proj.projectManager,
-      licensor: proj.licensor,
-      modelGroup: proj.modelGroup,
-      images: proj.images,
-      allocations: projAllocs
-    }
+    const base = draftFor(proj, allocations)
 
     void onChangeProjectStatus(
       { ...base, status: col.targetStatus },
@@ -284,6 +250,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
                   return (
                     <div
                       key={proj.id}
+                      data-project={proj.id}
                       className={`kanban-card ${dragProjId === proj.id ? 'dragging' : ''}`}
                       role="button"
                       tabIndex={0}
@@ -293,7 +260,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
                           onOpenProject(proj)
                         }
                       }}
-                      draggable
+                      draggable={!readOnly}
                       onDragStart={() => setDragProjId(proj.id)}
                       onDragEnd={() => {
                         setDragProjId(null)

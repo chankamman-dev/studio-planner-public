@@ -148,10 +148,7 @@ export function Practice({ close, start, label }: { close: () => void; start: ()
   const copy = [
     ['把项目放到时间轴', '将下方卡片拖到周一至周四，或直接点击日期。先给小林安排一天。'],
     ['给精修多留一天', '预计需要两天。点「再加一天」，看看项目条如何延长。'],
-    [
-      '第一份排期完成了',
-      '蓝色条显示已占用的日期。正式排期中可拖动项目条改期，拉动两端调整工期，点击查看分工。'
-    ]
+    ['第一份排期完成了', '拖动排期条可改日期或换成员，拉动两端可调整工期。右键打开快捷菜单，Esc 取消拖动。']
   ]
   return (
     <CompanionDialog title="上手练习" close={close}>
@@ -163,7 +160,7 @@ export function Practice({ close, start, label }: { close: () => void; start: ()
             </span>
           ))}
         </div>
-        <div aria-live="polite">
+        <div aria-live="polite" key={step} className="lesson-copy">
           <h2>{copy[step][0]}</h2>
           <p>{copy[step][1]}</p>
         </div>
@@ -200,13 +197,22 @@ export function Practice({ close, start, label }: { close: () => void; start: ()
                   }}
                 >
                   {d}
-                  <span className={used ? 'placed' : ''}>{used ? (day===i?'开始':'完成') : i === 4 ? '预留' : '＋'}</span>
+                  <span className={used ? 'placed' : ''}>
+                    {used ? (day === i ? '开始' : '完成') : i === 4 ? '预留' : '＋'}
+                  </span>
                 </button>
               )
             })}
           </div>
         </section>
-        <small>独立练习 · 不写入工作区。正式项目请在编辑器中检查分工并保存。</small>
+        {step === 2 ? (
+          <div className="lesson-shortcuts">
+            <Pai size={30} mood="happy" />
+            <kbd>Ctrl K</kbd>搜索和操作<kbd>F8</kbd>专注模式<kbd>Ctrl Z</kbd>撤销
+          </div>
+        ) : (
+          <small>这里是独立练习区，不会改动你的项目。正式排期时，1 人天代表 1 个标准工作日。</small>
+        )}
         <div className="lesson-actions">
           <button
             className="btn btn-ghost"

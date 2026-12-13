@@ -32,3 +32,5 @@ team.dat.tmp
 offline.dat*
 daily-backups/
 assistant.dat*
+
+.live/

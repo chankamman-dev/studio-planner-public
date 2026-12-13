@@ -3428,5 +3428,5 @@ button.sp-row:hover{background:#f3f7ff}
 .sp-marquee{pointer-events:none;position:fixed;z-index:88;border:1px solid #155dfc;background:#155dfc16}
 .tl-bar.sp-selected{outline:2px solid #155dfc!important;outline-offset:1px}
 
-.panel-body[data-readonly] :is(input,textarea,button:not(.drawer-collapse-trigger),select:not([aria-label="选择款式"],[aria-label="对比版本"])) {pointer-events:none;opacity:.76}
+.panel-body[data-readonly] :disabled {opacity:.8;cursor:default}
 @media(max-width:1120px){.sp-tools{padding-inline:8px;gap:2px}.sp-tools button{padding-inline:5px}.sp-avatars b:nth-child(n+4){display:none}}

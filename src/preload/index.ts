@@ -19,6 +19,7 @@ import type {
 } from '../shared/types'
 
 const studioApi = {
+  setFrameTheme: (dark: boolean) => ipcRenderer.send('studio:frame-theme', dark),
   assistant: (cmd: AiCommand): Promise<IpcResult<AiResult>> => ipcRenderer.invoke('studio:assistant', cmd),
   work: (cmd: WorkCommand): Promise<IpcResult<WorkResult>> => ipcRenderer.invoke('studio:work', cmd),
   move: (p: Partial<Presence>) => ipcRenderer.send('studio:move', p),

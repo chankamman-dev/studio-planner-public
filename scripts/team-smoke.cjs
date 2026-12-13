@@ -80,8 +80,12 @@ async function run(win) {
   const cmd = (action, extra) => api('team', { action, ...extra })
   // The compact rail uses shorter labels, with full accessible names.
   const clickTool = (name) =>
-    until(() => js(`!![...document.querySelectorAll('.sp-tools > button')].find(b =>
-      b.checkVisibility() && !b.disabled && b.getAttribute('aria-label') === ${JSON.stringify(name)} && (b.click(), true))`), name)
+    until(
+      () =>
+        js(`!![...document.querySelectorAll('.sp-tools > button')].find(b =>
+      b.checkVisibility() && !b.disabled && b.getAttribute('aria-label') === ${JSON.stringify(name)} && (b.click(), true))`),
+      name
+    )
   const click = (label) =>
     until(
       () =>
@@ -224,7 +228,11 @@ async function run(win) {
     await visible('团队协作')
     await click('关于')
     await visible('chankamman')
-    assert(await js("!!document.querySelector('.about-only') && !document.querySelector('.settings-layout nav')"))
+    assert(
+      await js(
+        "!!document.querySelector('.credit-row') && document.querySelectorAll('.settings-layout nav button').length===2 && !document.querySelector('.settings-layout nav').innerText.includes('排期规则')"
+      )
+    )
     await click('完成')
     assert.equal(await js("window.studioApi.assistant({action:'enable'}).then(r=>r.ok)"), false)
     await visible('2 人在线')
@@ -285,6 +293,7 @@ async function run(win) {
     )
     await click('取消')
     await click('放弃修改')
+    await until(() => js("!document.querySelector('.project-editor')"), 'discard')
     await assert.rejects(api('saveProject', { ...draft, id: p.id, expectedUpdatedAt: p.updatedAt }), /修改/)
     signal('checked')
     await read('restarted')
@@ -295,6 +304,24 @@ async function run(win) {
     assert(cached.meta.cachedAt)
     assert.equal(cached.projects[0].name, '主机已更新')
     await assert.rejects(api('saveProject', draft), /离线/)
+    // Load the cache in the real UI. Inspecting a project should never enable edits.
+    const shown = new Promise((resolve) => win.webContents.once('did-finish-load', resolve))
+    win.webContents.reload()
+    await shown
+    await visible('离线')
+    await js("document.querySelectorAll('.nav-tab')[3].click()")
+    await until(() => js("!!document.querySelector('.project-open')"), 'cached project')
+    await js("document.querySelector('.project-open').click()")
+    await visible('离线只读')
+    assert(await js("document.querySelector('.overview-name').disabled"))
+    assert(await js("!document.querySelector('.summary-team').disabled"))
+    await js("document.querySelector('.summary-team').click()")
+    await visible('排期分工')
+    assert(await js("document.querySelector('.adjust-stage').matches(':disabled')"))
+    assert(await js("document.querySelector('.project-editor .panel-footer .btn-primary').disabled"))
+    await js("document.querySelector('.project-head button').click()")
+    await until(() => js("!document.querySelector('.project-editor')"), 'close cached details')
+    console.log('PASS: cached UI is readable and editing controls are disabled')
     await cmd('resume')
     assert.equal((await api('getSnapshot')).meta.cachedAt, undefined)
     assert.equal((await api('getSnapshot')).projects[0].name, '主机已更新')
@@ -332,7 +359,7 @@ if (!process.versions.electron) {
   })
   setTimeout(() => app.exit(1), 45000).unref()
   const entry = process.argv.includes('--packaged-resources')
-    ? `../release/studio-beta${require('../package.json').version.split('.').pop()}/win-unpacked/resources/app.asar/out/main/index.js`
+    ? `../release/studio-${require('../package.json').version}/win-unpacked/resources/app.asar/out/main/index.js`
     : '../out/main/index.js'
   require(entry)
 }

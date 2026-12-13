@@ -6,7 +6,8 @@ export function useBarSelection(
   bars: TimelineBarSegment[],
   all: Allocation[],
   people: Person[],
-  save: (payloads: SaveProjectPayload[]) => Promise<boolean>
+  save: (payloads: SaveProjectPayload[]) => Promise<boolean>,
+  readOnly = false
 ) {
   const [keys, set] = useState<Map<string, string>>(new Map())
   const [offset, shift] = useState(0)
@@ -15,6 +16,7 @@ export function useBarSelection(
   const [busy, lock] = useState(false)
   const [active, toggle] = useState(false)
   useEffect(() => {
+    if (readOnly) return
     let box: HTMLDivElement | undefined
     let x = 0,
       y = 0
@@ -79,7 +81,7 @@ export function useBarSelection(
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
     }
-  }, [keys, active, bars, busy])
+  }, [keys, active, bars, busy, readOnly])
   async function run(copy: boolean) {
     lock(true)
     warn('')
@@ -93,7 +95,7 @@ export function useBarSelection(
       )
       if (
         increase.length &&
-        !confirm('复制后有 ' + increase.length + ' 个项目超过计划，是否将其计划总工时提高至已排工时？')
+        !confirm('复制后有 ' + increase.length + ' 个项目超过计划，是否按实际排期增加预计人天？')
       )
         return
       if (await save(updates)) {

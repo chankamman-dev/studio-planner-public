@@ -12,7 +12,7 @@
     0 32px 100px #08163836,
     0 6px 20px #08163813;
   color: #1c294c;
-  animation: bui-modal-in 0.25s var(--glide);
+  animation: none;
 }
 .project-head,
 .project-links,

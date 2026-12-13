@@ -1,16 +1,11 @@
+import { daysLabel } from '../utils/effort'
 import { HoursMeter } from './HoursMeter'
 import { Pai, CalendarWelcome } from './Pai'
 import { usePreference } from '../utils/preferences'
 import React, { useMemo, useState } from 'react'
 import { Image as ImageIcon, Pencil, Plus, Trash2, Users } from 'lucide-react'
-import { computeProjectHoursSummary, formatHoursWithUnit } from '@shared/scheduler'
-import {
-  Allocation,
-  Person,
-  Project,
-  PROJECT_STATUS_OPTIONS,
-  ProjectImage
-} from '@shared/types'
+import { computeProjectHoursSummary } from '@shared/scheduler'
+import { Allocation, Person, Project, PROJECT_STATUS_OPTIONS, ProjectImage } from '@shared/types'
 import {
   collectModelGroups,
   getGradeTone,
@@ -21,6 +16,7 @@ import {
 import { ImageLightbox } from './ImageLightbox'
 
 interface ProjectListViewProps {
+  readOnly?: boolean
   people: Person[]
   projects: Project[]
   allocations: Allocation[]
@@ -33,6 +29,7 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
   people,
   projects,
   allocations,
+  readOnly,
   onCreateProject,
   onEditProject,
   onDeleteProject
@@ -86,11 +83,7 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
         }
       })
       .filter((row) => {
-        if (
-          ownerFilter &&
-          row.project.ownerId !== ownerFilter &&
-          !row.participantIds.includes(ownerFilter)
-        ) {
+        if (ownerFilter && row.project.ownerId !== ownerFilter && !row.participantIds.includes(ownerFilter)) {
           return false
         }
         if (statusFilter && row.project.status !== statusFilter) return false
@@ -106,7 +99,17 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
         }
         return true
       })
-  }, [projects, allocsByProject, peopleById, ownerFilter, statusFilter, ipFilter, groupFilter, keyword, onlyUnscheduled])
+  }, [
+    projects,
+    allocsByProject,
+    peopleById,
+    ownerFilter,
+    statusFilter,
+    ipFilter,
+    groupFilter,
+    keyword,
+    onlyUnscheduled
+  ])
 
   const totals = useMemo(() => {
     return rows.reduce(
@@ -198,9 +201,9 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
         <div className="toolbar-group tabular" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
           <span>共 {rows.length} 个项目</span>
           <span>·</span>
-          <span>计划 {formatHoursWithUnit(totals.planned)}</span>
+          <span>计划 {daysLabel(totals.planned)}</span>
           <span>·</span>
-          <span>已排 {formatHoursWithUnit(totals.scheduled)}</span>
+          <span>已排 {daysLabel(totals.scheduled)}</span>
           <span>·</span>
           <span
             style={{
@@ -208,7 +211,7 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
               fontWeight: 600
             }}
           >
-            未排 {formatHoursWithUnit(totals.unscheduled)}
+            未排 {daysLabel(totals.unscheduled)}
           </span>
         </div>
       </div>
@@ -218,13 +221,11 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
           <div className="empty-state">
             <CalendarWelcome />
             <div className="empty-state-title">还没有项目</div>
-            <p className="empty-state-desc">
-              先填写名称并确认负责人。保存后，可以在时间轴拖动项目安排成员。
-            </p>
+            <p className="empty-state-desc">先填写名称并确认负责人。保存后，可以在时间轴拖动项目安排成员。</p>
             <button
               type="button"
               className="btn btn-primary"
-              disabled={people.length === 0}
+              disabled={readOnly || people.length === 0}
               onClick={onCreateProject}
             >
               <Plus size={15} />
@@ -235,14 +236,19 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
           <div className="empty-state">
             <Pai size={64} mood="looking" />
             <div className="empty-state-title">没有符合筛选条件的项目</div>
-            <button className="btn" onClick={() => {
-              setKeyword('')
-              setGroupFilter('')
-              setIpFilter('')
-              setStatusFilter('')
-              setOwnerFilter('')
-              setOnlyUnscheduled(false)
-            }}>清除筛选</button>
+            <button
+              className="btn"
+              onClick={() => {
+                setKeyword('')
+                setGroupFilter('')
+                setIpFilter('')
+                setStatusFilter('')
+                setOwnerFilter('')
+                setOnlyUnscheduled(false)
+              }}
+            >
+              清除筛选
+            </button>
           </div>
         ) : (
           <table className="data-table">
@@ -263,7 +269,18 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
                 const cover = row.project.images[0]
 
                 return (
-                  <tr key={row.project.id}>
+                  <tr
+                    key={row.project.id}
+                    data-project={row.project.id}
+                    onClick={(event) => {
+                      if (
+                        event.target instanceof Element &&
+                        !event.target.closest('button,img,.project-actions') &&
+                        !window.getSelection()?.toString()
+                      )
+                        onEditProject(row.project)
+                    }}
+                  >
                     <td>
                       <div className="project-name-cell">
                         {cover ? (
@@ -287,7 +304,13 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
                         )}
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <button type="button" className="project-open" title="打开项目" onClick={()=>onEditProject(row.project)}>{row.project.name}</button>
+                            <button
+                              type="button"
+                              className="project-open"
+                              onClick={() => onEditProject(row.project)}
+                            >
+                              {row.project.name}
+                            </button>
                             {row.project.images.length > 0 && (
                               <span className="pill pill-sm pill-muted" title="已附参考图">
                                 <ImageIcon size={10} />
@@ -305,14 +328,16 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
                               color: 'var(--text-muted)'
                             }}
                           >
-                            {row.project.code && <span className="tabular">{row.project.code}</span>}
-                            {row.project.modelGroup && (
-                              <span>· {shortModelGroupLabel(row.project.modelGroup)}</span>
-                            )}
-                            {row.project.ip && <span>· {row.project.ip}</span>}
-                            {row.project.sku && <span>· SKU {row.project.sku}</span>}
-                            {row.project.projectType && <span>· {row.project.projectType}</span>}
-                            {row.project.launchMonth && <span>· 上市 {row.project.launchMonth}</span>}
+                            {[
+                              row.project.code,
+                              row.project.modelGroup && shortModelGroupLabel(row.project.modelGroup),
+                              row.project.ip,
+                              row.project.sku && 'SKU ' + row.project.sku,
+                              row.project.projectType,
+                              row.project.launchMonth && '上市 ' + row.project.launchMonth
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </div>
                         </div>
                       </div>
@@ -410,11 +435,12 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
                           onClick={() => onEditProject(row.project)}
                         >
                           <Pencil size={12} />
-                          编辑
+                          {readOnly ? '查看' : '编辑'}
                         </button>
                         <button
                           type="button"
                           className="btn btn-sm btn-danger"
+                          disabled={readOnly}
                           onClick={() => onDeleteProject(row.project)}
                           title="删除项目"
                         >

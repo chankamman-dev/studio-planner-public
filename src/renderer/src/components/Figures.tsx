@@ -1,3 +1,4 @@
+import { dayHours, daysLabel } from '../utils/effort'
 import React, { useState } from 'react'
 import { Plus, ChevronDown, Layers, Trash2 } from 'lucide-react'
 import type { FigureSku, Person, ProjectImage, ReviewRound } from '@shared/types'
@@ -5,6 +6,7 @@ import { phases, waiting } from '@shared/figures'
 import { getAttachmentUrl, getThumbnailUrl } from '../utils/projectMeta'
 
 interface Props {
+  readOnly?: boolean
   items: FigureSku[]
   change: (s: FigureSku[]) => void
   people: Person[]
@@ -15,7 +17,18 @@ interface Props {
   preview: (id: number) => void
   sync: (count: number, hours: number) => void
 }
-export function Figures({ items, change, people, images, today, count, hours, preview, sync }: Props) {
+export function Figures({
+  readOnly,
+  items,
+  change,
+  people,
+  images,
+  today,
+  count,
+  hours,
+  preview,
+  sync
+}: Props) {
   const [open, setOpen] = useState(true)
   const [selected, pick] = useState('')
   const [left, setLeft] = useState('')
@@ -38,32 +51,33 @@ export function Figures({ items, change, people, images, today, count, hours, pr
     change([...items, ...more])
     pick(more[0].id)
   }
-  const edit = (patch: Partial<FigureSku>) =>
-    change(items.map((s) => (s === item ? { ...s, ...patch } : s)))
+  const edit = (patch: Partial<FigureSku>) => change(items.map((s) => (s === item ? { ...s, ...patch } : s)))
   const update = (r: ReviewRound, patch: Partial<ReviewRound>) =>
     edit({ rounds: rounds.map((v) => (v === r ? { ...v, ...patch } : v)) })
-  const refs = (ids: string[], apply: (v: string[]) => void) => (
-    <details className="sp-pics">
-      <summary>关联参考图或截图 · {ids.length} 张</summary>
-      <div className="sp-thumb-list">
-        {images.map((img, i) => (
-          <button
-            type="button"
-            key={img.id}
-            className={ids.includes(img.id) ? 'chosen' : ''}
-            title={img.originalName}
-            onClick={() =>
-              apply(ids.includes(img.id) ? ids.filter((id) => id !== img.id) : [...ids, img.id])
-            }
-          >
-            <img src={getThumbnailUrl(img.filename)} alt={img.originalName} />
-            <span>{i + 1}</span>
-          </button>
-        ))}
-      </div>
-      <small>可先在此粘贴截图，或从上方「参考图」添加，再点选关联。</small>
-    </details>
-  )
+  const refs = (ids: string[], apply: (v: string[]) => void) =>
+    readOnly ? null : (
+      <details className="sp-pics">
+        <summary>关联参考图或截图 · {ids.length} 张</summary>
+        <div className="sp-thumb-list">
+          {!readOnly &&
+            images.map((img, i) => (
+              <button
+                type="button"
+                key={img.id}
+                className={ids.includes(img.id) ? 'chosen' : ''}
+                title={img.originalName}
+                onClick={() =>
+                  apply(ids.includes(img.id) ? ids.filter((id) => id !== img.id) : [...ids, img.id])
+                }
+              >
+                <img src={getThumbnailUrl(img.filename)} alt={img.originalName} />
+                <span>{i + 1}</span>
+              </button>
+            ))}
+        </div>
+        <small>可先在此粘贴截图，或从上方「参考图」添加，再点选关联。</small>
+      </details>
+    )
   const version = (id: string, set: (s: string) => void, offset: number) => {
     const r = rounds.find((v) => v.id === id) ?? rounds[Math.max(0, rounds.length - offset)]
     if (!r) return null
@@ -82,21 +96,22 @@ export function Figures({ items, change, people, images, today, count, hours, pr
           ))}
         </select>
         <div>
-          {r.stage} · 修改 {r.hours}h · 等待 {waiting(r, today)} 天
+          {r.stage} · 修改 {daysLabel(r.hours * 60)} · 等待 {waiting(r, today)} 天
         </div>
         <div className="sp-wrap">{r.notes || '暂无反馈'}</div>
-        {images.map(
-          (img, i) =>
-            r.images.includes(img.id) && (
-              <img
-                className="sp-compare"
-                onClick={() => preview(i)}
-                key={img.id}
-                src={getAttachmentUrl(img.filename)}
-                alt={img.originalName}
-              />
-            )
-        )}
+        {!readOnly &&
+          images.map(
+            (img, i) =>
+              r.images.includes(img.id) && (
+                <img
+                  className="sp-compare"
+                  onClick={() => preview(i)}
+                  key={img.id}
+                  src={getAttachmentUrl(img.filename)}
+                  alt={img.originalName}
+                />
+              )
+          )}
       </div>
     )
   }
@@ -107,32 +122,34 @@ export function Figures({ items, change, people, images, today, count, hours, pr
           <Layers size={14} /> 款式与送审 · {items.length} 款
         </span>
         <span className="team-row">
-          {total}h <ChevronDown size={14} />
+          {daysLabel(total * 60)} <ChevronDown size={14} />
         </span>
       </button>
       {open && (
         <div className="sp-stack">
-          <div className="team-row sp-flow">
-            <button
-              className="btn btn-sm"
-              type="button"
-              disabled={items.length >= 200}
-              onClick={() => add(1)}
-            >
-              <Plus size={13} />
-              添加款式
-            </button>
-            {count > items.length && (
-              <button className="btn btn-sm" type="button" onClick={() => add(count - items.length)}>
-                按计划补到 {Math.min(count, 200)} 款
+          {!readOnly && (
+            <div className="team-row sp-flow">
+              <button
+                className="btn btn-sm"
+                type="button"
+                disabled={items.length >= 200}
+                onClick={() => add(1)}
+              >
+                <Plus size={13} />
+                添加款式
               </button>
-            )}
-            {!!items.length && (
-              <button type="button" className="btn btn-sm" onClick={() => sync(items.length, total)}>
-                将 {items.length} 款 / {total}h 写入项目计划
-              </button>
-            )}
-          </div>
+              {count > items.length && (
+                <button className="btn btn-sm" type="button" onClick={() => add(count - items.length)}>
+                  按计划补到 {Math.min(count, 200)} 款
+                </button>
+              )}
+              {!!items.length && (
+                <button type="button" className="btn btn-sm" onClick={() => sync(items.length, total)}>
+                  将 {items.length} 款 / {daysLabel(total * 60)} 写入项目计划
+                </button>
+              )}
+            </div>
+          )}
           {item && (
             <>
               <div className="team-row">
@@ -152,6 +169,7 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                 <button
                   type="button"
                   className="btn btn-sm"
+                  disabled={readOnly}
                   title="删除款式"
                   onClick={() => {
                     if (confirm('删除这款及其送审记录？保存项目后生效。'))
@@ -165,6 +183,7 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                 <label>
                   款式名称
                   <input
+                    disabled={readOnly}
                     className="input"
                     value={item.name}
                     maxLength={120}
@@ -174,6 +193,7 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                 <label>
                   负责人
                   <select
+                    disabled={readOnly}
                     className="input"
                     value={item.ownerId}
                     onChange={(e) => edit({ ownerId: e.target.value })}
@@ -187,19 +207,21 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                   </select>
                 </label>
                 <label>
-                  计划工时
+                  预计人天
                   <input
+                    disabled={readOnly}
                     className="input"
                     type="number"
                     min="0"
-                    step="0.5"
-                    value={item.hours || ''}
-                    onChange={(e) => edit({ hours: +e.target.value })}
+                    step="any"
+                    value={item.hours / dayHours || ''}
+                    onChange={(e) => edit({ hours: +e.target.value * dayHours })}
                   />
                 </label>
                 <label>
                   制作进度
                   <select
+                    disabled={readOnly}
                     className="input"
                     value={item.status}
                     onChange={(e) => edit({ status: e.target.value })}
@@ -214,7 +236,7 @@ export function Figures({ items, change, people, images, today, count, hours, pr
               <div className="team-row sp-flow">
                 <strong className="team-grow">
                   {rounds.length} 轮 · 等待 {rounds.reduce((n, r) => n + waiting(r, today), 0)} 天 · 修改{' '}
-                  {rounds.reduce((n, r) => n + r.hours, 0)}h
+                  {daysLabel(rounds.reduce((n, r) => n + r.hours, 0) * 60)}
                 </strong>
                 {rounds.length >= 2 && (
                   <button type="button" className="btn btn-sm" onClick={() => toggle(!compare)}>
@@ -222,6 +244,7 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                   </button>
                 )}
                 <button
+                  disabled={readOnly}
                   type="button"
                   className="btn btn-sm"
                   onClick={() =>
@@ -256,6 +279,7 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                     <div className="team-row">
                       <b>R{i + 1}</b>
                       <select
+                        disabled={readOnly}
                         aria-label="送审类型"
                         className="input input-sm team-grow"
                         value={r.stage}
@@ -271,6 +295,7 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                       <button
                         type="button"
                         className="btn btn-sm"
+                        disabled={readOnly}
                         title="删除送审"
                         onClick={() => {
                           if (confirm('删除本轮送审？')) edit({ rounds: rounds.filter((v) => v !== r) })
@@ -283,6 +308,7 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                       <label>
                         送审日期
                         <input
+                          disabled={readOnly}
                           className="input input-sm"
                           type="date"
                           value={r.sent}
@@ -292,6 +318,7 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                       <label>
                         反馈日期
                         <input
+                          disabled={readOnly}
                           className="input input-sm"
                           type="date"
                           min={r.sent}
@@ -300,18 +327,20 @@ export function Figures({ items, change, people, images, today, count, hours, pr
                         />
                       </label>
                       <label>
-                        实际修改工时
+                        修改人天
                         <input
+                          disabled={readOnly}
                           type="number"
                           className="input input-sm"
                           min="0"
-                          step="0.5"
-                          value={r.hours || ''}
-                          onChange={(e) => update(r, { hours: +e.target.value })}
+                          step="any"
+                          value={r.hours / dayHours || ''}
+                          onChange={(e) => update(r, { hours: +e.target.value * dayHours })}
                         />
                       </label>
                     </div>
                     <textarea
+                      readOnly={readOnly}
                       className="input"
                       rows={2}
                       placeholder="品牌反馈、修改意见与版本变化"

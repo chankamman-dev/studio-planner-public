@@ -3,7 +3,7 @@ import type { WorkspaceSnapshot, Project } from '@shared/types'
 import { insights, type AiSettings, type AiCommand, type AiResult } from '@shared/insights'
 import { CompanionDialog } from './Guide'
 import { ArrowUpRight, Copy, Send } from 'lucide-react'
-const hours = (v: number) => Number((v / 60).toFixed(1)) + 'h'
+import { daysLabel } from '../utils/effort'
 type Page = '排期体检' | 'AI 问答' | '模型设置' | 'Agent 接入'
 const pages: Page[] = ['排期体检', 'AI 问答', '模型设置', 'Agent 接入']
 interface Props {
@@ -104,7 +104,7 @@ export function AssistantPanel({ data, close, open, status }: Props) {
           </small>
           <div className="ai-metrics">
             {[
-              ['可用工时', hours(s.availableMinutes)],
+              ['可用人天', daysLabel(s.availableMinutes)],
               ['七天内到期', s.dueSoon],
               ['已逾期', s.overdue],
               ['待反馈', s.pendingReviews]
@@ -116,16 +116,16 @@ export function AssistantPanel({ data, close, open, status }: Props) {
             ))}
           </div>
           {!load.length ? (
-            <p>添加成员后，就能看到每个人的可用工时。</p>
+            <p>添加成员后，就能看到每个人的可用人天。</p>
           ) : (
             <p className="ai-note">
               {s.overloadDays
                 ? '未来七天有 ' + s.overloadDays + ' 处超负荷，先核对对应日期。'
                 : '未来七天没有超负荷安排。'}
               {load[0].availableMinutes
-                ? load[0].person + ' 可用工时最多，尚有 ' + hours(load[0].availableMinutes) + '。'
-                : '未来七天没有剩余工时。'}
-              {s.unscheduled > 0 && ' 另有 ' + s.unscheduled + ' 个项目尚未安排工时。'}
+                ? load[0].person + ' 可用人天最多，尚有 ' + daysLabel(load[0].availableMinutes) + '。'
+                : '未来七天没有可用人天。'}
+              {s.unscheduled > 0 && ' 另有 ' + s.unscheduled + ' 个项目尚未排期。'}
             </p>
           )}
           {overload.length > 0 && (
@@ -140,28 +140,28 @@ export function AssistantPanel({ data, close, open, status }: Props) {
                     {d.person} · {d.date}
                   </span>
                   <strong>
-                    {d.capacityMinutes ? '超出' : '非工作日排入'} {hours(d.overMinutes)}
+                    {d.capacityMinutes ? '超出' : '非工作日排入'} {daysLabel(d.overMinutes)}
                   </strong>
                 </div>
               ))}
             </details>
           )}
           <details open>
-            <summary>可用工时 · {load.length} 人</summary>
+            <summary>可用人天 · {load.length} 人</summary>
             {load.map((v, i) => (
               <div className="check-row" key={i}>
                 <span>
                   {i + 1}. {v.person}
                 </span>
-                <small>已排 {hours(v.scheduledMinutes)}</small>
-                <b>余 {hours(v.availableMinutes)}</b>
+                <small>已排 {daysLabel(v.scheduledMinutes)}</small>
+                <b>余 {daysLabel(v.availableMinutes)}</b>
               </div>
             ))}
           </details>
           <details open={!!due.length}>
             <summary>到期与逾期 · {due.length} 个项目</summary>
             {due.map((p, i) =>
-              issue(p, i + 1 + '. ' + p.deadline + (p.gapMinutes ? ' · 缺 ' + hours(p.gapMinutes) : ''))
+              issue(p, i + 1 + '. ' + p.deadline + (p.gapMinutes ? ' · 缺 ' + daysLabel(p.gapMinutes) : ''))
             )}
           </details>
           <details>

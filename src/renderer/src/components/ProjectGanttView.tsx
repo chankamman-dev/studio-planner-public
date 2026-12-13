@@ -1,3 +1,4 @@
+import type { ViewMemory } from '../utils/navigation'
 import { Pai } from './Pai'
 import { usePreference } from '../utils/preferences'
 import React, { useMemo, useRef, useState } from 'react'
@@ -10,13 +11,14 @@ import {
   getWeekdayLabel,
   isWorkday
 } from '@shared/dateUtils'
-import { formatHoursWithUnit } from '@shared/scheduler'
+import { dayNumber, daysLabel } from '../utils/effort'
 import { buildTimelineDates, diffDays } from '@shared/timeline'
 import { Allocation, AppSettings, Person, Project, PROJECT_STATUS_OPTIONS } from '@shared/types'
 import { getGradeTone, getStatusTone, getThumbnailUrl } from '../utils/projectMeta'
 import { useSlidingIndicator } from '../utils/useSlidingIndicator'
 
 interface ProjectGanttViewProps {
+  memory: ViewMemory
   people: Person[]
   projects: Project[]
   allocations: Allocation[]
@@ -28,6 +30,7 @@ interface ProjectGanttViewProps {
 const TOTAL_DAYS = 120
 
 export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
+  memory,
   people,
   projects,
   allocations,
@@ -35,9 +38,12 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
   today,
   onOpenProject
 }) => {
-  const [timelineStart, setTimelineStart] = useState<string>(() =>
-    addDays(getWeekStartMonday(today), -14)
+  const [timelineStart, setTimelineStart] = useState<string>(
+    () => memory.start || addDays(getWeekStartMonday(today), -14)
   )
+  React.useLayoutEffect(() => {
+    memory.start = timelineStart
+  }, [memory, timelineStart])
   const [dayWidth, setDayWidth] = usePreference<number>('ProjectGanttView.dayWidth', 30)
   const [onlyScheduled, setOnlyScheduled] = usePreference<boolean>('ProjectGanttView.onlyScheduled', true)
   const [statusFilter, setStatusFilter] = usePreference<string>('ProjectGanttView.statusFilter', '')
@@ -149,7 +155,7 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
   const trackGridStyle = useMemo<React.CSSProperties>(
     () => ({
       width: totalTrackWidth,
-      backgroundImage: `linear-gradient(to right, #eef2f6 1px, transparent 1px)`,
+      backgroundImage: `linear-gradient(to right, var(--day-rule,#eef2f6) 1px, transparent 1px)`,
       backgroundSize: `${dayWidth}px 100%`
     }),
     [totalTrackWidth, dayWidth]
@@ -260,11 +266,16 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
             <Pai size={64} mood="looking" />
             <div className="empty-state-title">{projects.length ? '没有符合条件的项目' : '还没有项目'}</div>
             {projects.length > 0 && (
-              <button className="btn" onClick={() => {
-                setOnlyScheduled(false)
-                setKeyword('')
-                setStatusFilter('')
-              }}>显示全部项目</button>
+              <button
+                className="btn"
+                onClick={() => {
+                  setOnlyScheduled(false)
+                  setKeyword('')
+                  setStatusFilter('')
+                }}
+              >
+                显示全部项目
+              </button>
             )}
           </div>
         ) : (
@@ -277,11 +288,7 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
               <div className="tl-header-dates" style={{ width: totalTrackWidth }}>
                 <div className="tl-months-row">
                   {monthSpans.map((m) => (
-                    <div
-                      key={m.key}
-                      className="tl-month-cell"
-                      style={{ width: m.count * dayWidth }}
-                    >
+                    <div key={m.key} className="tl-month-cell" style={{ width: m.count * dayWidth }}>
                       <span>{m.label}</span>
                     </div>
                   ))}
@@ -297,7 +304,7 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                         className={`tl-day-header tabular ${isToday ? 'today' : ''} ${!wd ? 'nonworkday' : ''}`}
                         style={{
                           width: dayWidth,
-                          borderLeft: isMonday ? '1px solid #cbd5e1' : undefined
+                          borderLeft: isMonday ? '1px solid var(--week-rule,#cbd5e1)' : undefined
                         }}
                       >
                         <span className="tl-day-num">{Number(date.slice(8, 10))}</span>
@@ -319,13 +326,16 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
               // Keep nearby milestones in separate lanes, clear of member allocations.
               const lanes: number[] = []
               const markers = (proj.milestones ?? [])
-                .map(ms => ({ ms, day: diffDays(timelineStart, ms.date) }))
+                .map((ms) => ({ ms, day: diffDays(timelineStart, ms.date) }))
                 .filter(({ day }) => day >= 0 && day < dates.length)
                 .sort((a, b) => a.day - b.day)
                 .map(({ ms, day }) => {
                   const width = Math.min(116, 28 + ms.label.length * 11)
-                  const left = Math.max(0, Math.min(totalTrackWidth - width, (day + 0.5) * dayWidth - width / 2))
-                  const available = lanes.findIndex(right => right + 4 <= left)
+                  const left = Math.max(
+                    0,
+                    Math.min(totalTrackWidth - width, (day + 0.5) * dayWidth - width / 2)
+                  )
+                  const available = lanes.findIndex((right) => right + 4 <= left)
                   const lane = available === -1 ? lanes.length : available
                   lanes[lane] = left + width
                   return { ms, lane, left, width }
@@ -334,16 +344,14 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
 
               const spanStartIdx = spanStart ? diffDays(timelineStart, spanStart) : -1
               const spanEndIdx = spanEnd ? diffDays(timelineStart, spanEnd) : -1
-              const hasVisibleBar =
-                spanStart && spanEnd && spanEndIdx >= 0 && spanStartIdx < dates.length
+              const hasVisibleBar = spanStart && spanEnd && spanEndIdx >= 0 && spanStartIdx < dates.length
 
-              const deadlineIdx = proj.deadlineDate
-                ? diffDays(timelineStart, proj.deadlineDate)
-                : -1
+              const deadlineIdx = proj.deadlineDate ? diffDays(timelineStart, proj.deadlineDate) : -1
 
               return (
                 <div
                   key={proj.id}
+                  data-project={proj.id}
                   className="tl-row"
                   role="button"
                   tabIndex={0}
@@ -401,15 +409,11 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                           </span>
                         )}
                         <span className="pill pill-sm pill-muted tabular">
-                          {formatHoursWithUnit(scheduledMins)}
-                          {proj.plannedMinutes > 0
-                            ? `/${formatHoursWithUnit(proj.plannedMinutes)}`
-                            : ''}
+                          {proj.plannedMinutes ? dayNumber(scheduledMins) : daysLabel(scheduledMins)}
+                          {proj.plannedMinutes > 0 ? `/${daysLabel(proj.plannedMinutes)}` : ''}
                         </span>
                         {gapMins > 0 && (
-                          <span className="pill pill-sm pill-warn tabular">
-                            缺{formatHoursWithUnit(gapMins)}
-                          </span>
+                          <span className="pill pill-sm pill-warn tabular">缺{daysLabel(gapMins)}</span>
                         )}
                       </div>
                     </div>
@@ -431,34 +435,37 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                     )}
 
                     {/* Overall project span bar */}
-                    {hasVisibleBar && (() => {
-                      const cs = Math.max(0, spanStartIdx)
-                      const ce = Math.min(dates.length - 1, spanEndIdx)
-                      const left = cs * dayWidth + 2
-                      const width = Math.max(24, (ce - cs + 1) * dayWidth - 4)
-                      return (
-                        <div
-                          title={spanStart + ' – ' + spanEnd + ' · ' + formatHoursWithUnit(scheduledMins)}
-                          className={`pg-main-bar ${allTentative ? 'tentative' : ''}`}
-                          style={{
-                            left,
-                            width,
-                            top: 8,
-                            '--bar-color': proj.color
-                          } as React.CSSProperties}
-                        >
-                          {width >= 118 && <span className="pg-bar-dot" aria-hidden="true" />}
-                          {width >= 46 && (
-                            <span className="tabular">
-                              {width >= 92
-                                ? formatShortMonthDay(spanStart) + ' – ' + formatShortMonthDay(spanEnd)
-                                : formatShortMonthDay(spanStart)}
-                            </span>
-                          )}
-                          {width >= 170 && <span>{formatHoursWithUnit(scheduledMins)}</span>}
-                        </div>
-                      )
-                    })()}
+                    {hasVisibleBar &&
+                      (() => {
+                        const cs = Math.max(0, spanStartIdx)
+                        const ce = Math.min(dates.length - 1, spanEndIdx)
+                        const left = cs * dayWidth + 2
+                        const width = Math.max(24, (ce - cs + 1) * dayWidth - 4)
+                        return (
+                          <div
+                            title={spanStart + ' – ' + spanEnd + ' · ' + daysLabel(scheduledMins)}
+                            className={`pg-main-bar ${allTentative ? 'tentative' : ''}`}
+                            style={
+                              {
+                                left,
+                                width,
+                                top: 8,
+                                '--bar-color': proj.color
+                              } as React.CSSProperties
+                            }
+                          >
+                            {width >= 118 && <span className="pg-bar-dot" aria-hidden="true" />}
+                            {width >= 46 && (
+                              <span className="tabular">
+                                {width >= 92
+                                  ? formatShortMonthDay(spanStart) + ' – ' + formatShortMonthDay(spanEnd)
+                                  : formatShortMonthDay(spanStart)}
+                              </span>
+                            )}
+                            {width >= 170 && <span>{daysLabel(scheduledMins)}</span>}
+                          </div>
+                        )
+                      })()}
 
                     {/* Individual member sub-bars */}
                     {memberSpans.map((ms, idx) => {
@@ -470,16 +477,20 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                       return (
                         <div
                           key={ms.personId}
-                          title={ms.name + ' · ' + formatHoursWithUnit(ms.mins)}
+                          title={ms.name + ' · ' + daysLabel(ms.mins)}
                           className={`pg-sub-bar tabular ${ms.tentative ? 'tentative' : ''}`}
-                          style={{
-                            left: cs * dayWidth + 2,
-                            width: Math.max(20, (ce - cs + 1) * dayWidth - 4),
-                            top: 34 + idx * 20,
-                            '--bar-color': proj.color
-                          } as React.CSSProperties}
+                          style={
+                            {
+                              left: cs * dayWidth + 2,
+                              width: Math.max(20, (ce - cs + 1) * dayWidth - 4),
+                              top: 34 + idx * 20,
+                              '--bar-color': proj.color
+                            } as React.CSSProperties
+                          }
                         >
-                          <span>{ms.name} · {formatHoursWithUnit(ms.mins)}</span>
+                          <span>
+                            {ms.name} · {daysLabel(ms.mins)}
+                          </span>
                         </div>
                       )
                     })}
@@ -491,16 +502,17 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                         style={{ left: (deadlineIdx + 1) * dayWidth - 2 }}
                         title={`项目截止日：${proj.deadlineDate}`}
                       >
-                        <span className="pg-deadline-tag">
-                          截 {formatShortMonthDay(proj.deadlineDate)}
-                        </span>
+                        <span className="pg-deadline-tag">截 {formatShortMonthDay(proj.deadlineDate)}</span>
                       </div>
                     )}
 
                     {markers.map(({ ms, lane, left, width }) => (
-                      <div key={ms.id} className="pg-milestone-pin"
+                      <div
+                        key={ms.id}
+                        className="pg-milestone-pin"
                         style={{ left, maxWidth: width, bottom: 4 + lane * 19 }}
-                        title={ms.label + ' · ' + ms.date}>
+                        title={ms.label + ' · ' + ms.date}
+                      >
                         <Flag size={10} />
                         <span>{ms.label}</span>
                       </div>

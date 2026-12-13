@@ -49,6 +49,17 @@ export function registerIpcHandlers(
   team: Workspace,
   getMainWindow: () => BrowserWindow | null
 ): void {
+  ipcMain.on('studio:frame-theme', (event, dark: unknown) => {
+    const win = getMainWindow()
+    if (!win || win.isDestroyed() || typeof dark !== 'boolean' || event.sender !== win.webContents ||
+        event.senderFrame !== event.sender.mainFrame) return
+    win.setBackgroundColor(dark ? '#111827' : '#F3F5FB')
+    if (process.platform === 'win32') {
+      win.setTitleBarOverlay({
+        color: dark ? '#1A2438' : '#FFFFFF', symbolColor: dark ? '#E4EBFC' : '#495473', height: 52
+      })
+    }
+  })
   const assistant = new Assistant(() => {
     team.adminOnly()
     return db.getSnapshot(app.getVersion())

@@ -6,7 +6,7 @@ import type { ProjectImage } from '../shared/types'
 
 const SAFE_FILENAME_RE = /^[a-f0-9-]+\.(png|jpg|jpeg|webp|gif)$/i
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024 // 20MB
-const THUMB_MAX_WIDTH = 360
+const THUMB_MAX_SIDE = 360
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/png': '.png',
@@ -38,14 +38,17 @@ export class AttachmentStore {
   }
 
   /**
-   * Returns a lightweight cached JPEG thumbnail (~10-25 KB, max 360px wide) for fast UI rendering,
+   * Returns a cached thumbnail (max 360px on the longer side),
    * generating it lazily via Electron's native C++ image pipeline if not yet cached.
    */
   public resolveOrCreateThumbPath(filename: string): string | null {
     const full = this.resolveSafePath(filename)
     if (!full) return null
 
-    const thumbName = `${filename}.thumb.jpg`
+    // PNG, WebP and GIF references may contain transparent cutouts. Keep alpha
+    // and leave existing originals and older JPEG thumbnails untouched.
+    const preserveAlpha = !/\.jpe?g$/i.test(filename)
+    const thumbName = filename + (preserveAlpha ? '.thumb.png' : '.thumb.jpg')
     const thumbPath = join(this.thumbsDir, thumbName)
     if (existsSync(thumbPath)) {
       return thumbPath
@@ -56,13 +59,13 @@ export class AttachmentStore {
       const img = nativeImage.createFromPath(full)
       if (img.isEmpty()) return full
       const size = img.getSize()
-      const resized =
-        size.width > THUMB_MAX_WIDTH
-          ? img.resize({ width: THUMB_MAX_WIDTH, quality: 'good' })
-          : img
-      const jpegBuf = resized.toJPEG(82)
-      if (jpegBuf.length > 0) {
-        writeFileSync(thumbPath, jpegBuf)
+      const side = size.width >= size.height ? 'width' : 'height'
+      const resized = size[side] > THUMB_MAX_SIDE
+        ? img.resize({[side]: THUMB_MAX_SIDE, quality: 'good'})
+        : img
+      const thumb = preserveAlpha ? resized.toPNG() : resized.toJPEG(82)
+      if (thumb.length > 0) {
+        writeFileSync(thumbPath, thumb)
         return thumbPath
       }
       return full
@@ -133,12 +136,14 @@ export class AttachmentStore {
       }
     }
     if (this.isSafeFilename(filename)) {
-      const thumbPath = join(this.thumbsDir, `${filename}.thumb.jpg`)
-      if (existsSync(thumbPath)) {
-        try {
-          unlinkSync(thumbPath)
-        } catch {
-          // Ignore
+      for (const suffix of ['.thumb.jpg', '.thumb.png']) {
+        const thumbPath = join(this.thumbsDir, filename + suffix)
+        if (existsSync(thumbPath)) {
+          try {
+            unlinkSync(thumbPath)
+          } catch {
+            // Ignore deletion races.
+          }
         }
       }
     }

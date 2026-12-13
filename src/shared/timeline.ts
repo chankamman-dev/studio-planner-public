@@ -151,7 +151,7 @@ export function buildPersonTimelineLayout(params: {
   })
 }
 
-function uniqueNote(note: string, siblings: readonly { note?: string }[]): string {
+export function uniqueNote(note: string, siblings: readonly { note?: string }[]): string {
   const base = note.trim().slice(0, 60)
   const names = new Set(siblings.map(a => (a.note ?? '').trim()))
   if (!names.has(base)) return base

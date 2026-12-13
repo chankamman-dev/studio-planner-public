@@ -27,8 +27,10 @@ module.exports = function gallery(out) {
     ['quiet', '休息'],
     ['loading', '加载']
   ]
+  const nonce = require('node:crypto').randomBytes(18).toString('base64')
   const page = `<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>小拍 · Studio Planner</title>
 <style>
@@ -65,7 +67,7 @@ nav .pai-looking .pai-eyes { transform:translateX(9px);animation:none }
 <nav aria-label="小拍的表情">${states.map(([mood, label], idx) => '<button data-mood="' + mood + '" aria-pressed="' + (idx === 0) + '">' + icon(40, mood) + label + '</button>').join('')}</nav>
 </section>
 </main>
-<script>
+<script nonce="${nonce}">
 const big = document.querySelector('.brand-pai')
 const buttons = document.querySelectorAll('nav button')
 function set(mood){

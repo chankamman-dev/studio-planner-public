@@ -1,4 +1,5 @@
-import { Pai } from './Pai'
+import { daysLabel } from '../utils/effort'
+import { CommandPalette, type Commands } from './CommandPalette'
 import React, { useEffect, useState, useMemo } from 'react'
 import {
   Sparkles,
@@ -30,6 +31,7 @@ import { download, renderSchedule } from '../utils/chart'
 
 type Panel = '全局搜索' | '我的工作台' | '通知' | '操作历史' | '导入与导出' | ''
 interface Props {
+  commands: Commands
   paused: boolean
   guide: () => void
   ai: () => void
@@ -50,6 +52,7 @@ const tabs = [
   ['导入与导出', FileDown]
 ] as const
 export function WorkTools({
+  commands,
   data,
   paused,
   guide,
@@ -64,7 +67,6 @@ export function WorkTools({
   team
 }: Props) {
   const [panel, show] = useState<Panel>('')
-  const [query, search] = useState('')
   const [me, choose] = usePreference('person', '')
   const [seen, mark] = usePreference('read', 0)
   const [readDay, markDay] = usePreference('readDay', '')
@@ -105,34 +107,6 @@ export function WorkTools({
                 allocations.some((a) => a.projectId === p.id && a.personId === me))
           ),
     [panel, me, projects, allocations]
-  )
-  const key = query.trim().toLowerCase()
-  const matches = useMemo(
-    () =>
-      panel !== '全局搜索'
-        ? []
-        : projects.filter((p) => {
-            const ids = new Set([
-              p.ownerId,
-              ...allocations.filter((a) => a.projectId === p.id).map((a) => a.personId),
-              ...(p.items ?? []).map((s) => s.ownerId)
-            ])
-            return [
-              p.name,
-              p.ip,
-              p.code,
-              p.modelGroup,
-              p.projectManager,
-              p.status,
-              p.sku,
-              ...(p.items ?? []).map((s) => s.name),
-              ...people.filter((m) => ids.has(m.id)).map((m) => m.name)
-            ]
-              .join(' ')
-              .toLowerCase()
-              .includes(key)
-          }),
-    [panel, projects, allocations, people, key]
   )
   const scope = paused ? 'private' : panel ? 'tools' : editing ? 'edit' : view
   useEffect(() => {
@@ -190,6 +164,14 @@ export function WorkTools({
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.keyCode === 229 ||
+        document.documentElement.dataset.scheduling ||
+        document.querySelector('.project-context,.collab-popover')
+      )
+        return
       if (e.key === 'Escape' && !busy && panel) {
         show('')
         return
@@ -300,10 +282,7 @@ export function WorkTools({
           title="全局搜索 Ctrl+K"
           aria-label="全局搜索"
           aria-keyshortcuts="Control+k"
-          onClick={() => {
-            search('')
-            show('全局搜索')
-          }}
+          onClick={() => show('全局搜索')}
         >
           <Search />
           搜索
@@ -316,9 +295,9 @@ export function WorkTools({
             title={name}
             aria-label={name === '通知' && count ? '通知，' + count + ' 条未读' : name}
           >
-            <Icon key={name === '通知' ? count : name} />
+            <Icon key={name === '通知' ? 'bell-' + count : name} />
             {name === '通知' ? name : '工作台'}
-            {name === '通知' && count > 0 && <em key={count}>{count > 99 ? '99+' : count}</em>}
+            {name === '通知' && count > 0 && <em key={'badge-' + count}>{count > 99 ? '99+' : count}</em>}
           </button>
         ))}
         {overload > 0 && (
@@ -459,9 +438,17 @@ export function WorkTools({
             if (e.target === e.currentTarget && !busy) show('')
           }}
         >
-          <div className="modal sp-modal" role="dialog" aria-modal="true" aria-label={panel}>
+          <div
+            className={'modal sp-modal' + (panel === '全局搜索' ? ' command-modal' : '')}
+            role="dialog"
+            aria-modal="true"
+            aria-label={panel}
+          >
             <div className="panel-header">
-              <h3 className="panel-title">{panel}</h3>
+              <h3 className="panel-title">
+                {panel}
+                {panel === '全局搜索' && <kbd>Ctrl K</kbd>}
+              </h3>
               <button
                 className="btn btn-icon btn-ghost"
                 aria-label="关闭"
@@ -473,34 +460,17 @@ export function WorkTools({
             </div>
             <div className="panel-body">
               {panel === '全局搜索' && (
-                <>
-                  <input
-                    className="input"
-                    placeholder="搜索项目、编号、IP、成员、款式或模型组"
-                    autoFocus
-                    value={query}
-                    onChange={(e) => search(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && matches[0]) openProject(matches[0])
-                    }}
-                  />
-                  {matches.length ? (
-                    <small>{matches.length} 个项目 · 回车打开第一项</small>
-                  ) : (
-                    <div className="empty-state">
-                      <Pai size={50} mood="looking" />
-                      <div className="empty-state-title">
-                        {query.trim() ? '没找到匹配的项目' : '还没有项目'}
-                      </div>
-                      {query.trim() && (
-                        <button className="btn" onClick={() => search('')}>
-                          清空搜索
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {matches.map((p) => row(p))}
-                </>
+                <CommandPalette
+                  data={data}
+                  commands={commands}
+                  open={openProject}
+                  close={() => show('')}
+                  editors={(id) => {
+                    const names = peers.filter((peer) => peer.editing === id).map((peer) => peer.name)
+                    return names.length ? names.join('、') + ' 编辑中' : ''
+                  }}
+                  exports={() => show('导入与导出')}
+                />
               )}
               {panel === '我的工作台' && (
                 <>
@@ -519,10 +489,12 @@ export function WorkTools({
                   </select>
                   <div className="sp-box">
                     <b>{mine.length} 个相关项目</b>　今日{' '}
-                    {allocations
-                      .filter((a) => a.personId === me && a.date === meta.today)
-                      .reduce((n, a) => n + a.minutes, 0) / 60}{' '}
-                    h · 仅影响个人视图
+                    {daysLabel(
+                      allocations
+                        .filter((a) => a.personId === me && a.date === meta.today)
+                        .reduce((n, a) => n + a.minutes, 0)
+                    )}{' '}
+                    · 仅影响个人视图
                   </div>
                   {mine.map((p) =>
                     row(
@@ -535,7 +507,7 @@ export function WorkTools({
                         ...allocations
                           .filter((a) => a.projectId === p.id && a.personId === me && a.date >= meta.today)
                           .slice(0, 3)
-                          .map((a) => a.date.slice(5) + ' ' + (a.note || '排期') + ' ' + a.minutes / 60 + 'h')
+                          .map((a) => a.date.slice(5) + ' ' + (a.note || '排期') + ' ' + daysLabel(a.minutes))
                       ].join(' · ')
                     )
                   )}
@@ -736,7 +708,15 @@ export function WorkTools({
             </div>
             <div className="panel-footer">
               <small>
-                {busy ? '正在处理…' : meta.cachedAt ? '离线快照' : member ? '团队工作区' : '本机工作区'}
+                {panel === '全局搜索'
+                  ? '↑ ↓ 选择　Enter 打开　Esc 返回'
+                  : busy
+                    ? '正在处理…'
+                    : meta.cachedAt
+                      ? '离线快照'
+                      : member
+                        ? '团队工作区'
+                        : '本机工作区'}
               </small>
               <button className="btn" disabled={busy} onClick={() => show('')}>
                 完成

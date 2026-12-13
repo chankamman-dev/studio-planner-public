@@ -9,11 +9,14 @@ import { registerIpcHandlers } from './ipc'
 
 import { registerUpdater } from './updates'
 
-const APP_DISPLAY_NAME = 'Studio Planner'
+const live = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
+const APP_DISPLAY_NAME = live ? 'Studio Planner 开发版' : 'Studio Planner'
 app.setName(APP_DISPLAY_NAME)
 
 if (!app.isPackaged) {
   app.setPath('userData', join(app.getPath('appData'), 'Studio Planner Dev'))
+  app.setPath('sessionData', app.getPath('userData'))
+  if (live && process.platform === 'win32') app.setAppUserModelId('com.studioplanner.dev')
 }
 
 // Register secure custom protocol for offline project image attachments
@@ -71,7 +74,7 @@ function createMainWindow(): void {
     minWidth: preview ? 800 : 1024,
     minHeight: preview ? 320 : 660,
     useContentSize: preview,
-    title: 'Studio Planner — 团队项目排期工具',
+    title: APP_DISPLAY_NAME + ' — 团队项目排期工具',
     backgroundColor: '#FFFFFF',
     autoHideMenuBar: true,
     ...(process.platform === 'win32' ? {
@@ -135,7 +138,7 @@ app.whenReady().then(() => {
         const filename = thumb ? cleaned.slice(6) : cleaned
         if (!attachmentStore?.isSafeFilename(filename)) return new Response(null, { status: 404 })
         const data = await workspace.client.call<Buffer>('/media', { filename, thumb })
-        const type = data[0] === 0xff ? 'jpeg' : filename.split('.').pop()
+        const type = data[0] === 0xff ? 'jpeg' : data[0] === 0x89 ? 'png' : filename.split('.').pop()
         return new Response(new Uint8Array(data), {
           headers: { 'Content-Type': 'image/' + type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
         })

@@ -1,0 +1,596 @@
+/* Neutral navy surfaces. Project colours are preserved in bars, covers and review badges. */
+:root[data-theme='dark'][data-accent] {
+  color-scheme: dark;
+  --bg-app: #111827;
+  --day-rule: #263650;
+  --week-rule: #3c4b65;
+  --surface: #1a2438;
+  --surface-quiet: #202e46;
+  --sheet: #1e2b42;
+  --track: #34425b;
+  --ink-strong: #edf2ff;
+  --ink-quiet: #b3c1da;
+  --bg-surface: var(--surface);
+  --bg-well: var(--surface-quiet);
+  --bg-subtle: #1d2941;
+  --bg-muted: var(--track);
+  --bg-nonworkday: #141e31;
+  --border: #30405b;
+  --border-strong: #465a7c;
+  --text-primary: var(--ink-strong);
+  --ink: var(--ink-strong);
+  --text-secondary: var(--ink-quiet);
+  --text-muted: #99acca;
+  --accent-ink: color-mix(in srgb, var(--accent) 41%, white);
+  --primary: var(--accent-ink);
+  --primary-soft: var(--accent-soft);
+  --accent-soft: color-mix(in srgb, var(--accent) 25%, var(--surface));
+  --danger: #ff8e9c;
+  --danger-bg: #4a263a;
+  --danger-border: #804255;
+  --warn: #ffc786;
+  --warn-bg: #493322;
+  --warn-border: #795332;
+  --success: #71dfc7;
+  --success-bg: #153d3d;
+  --paper-shadow: 0 1px 3px #060d1c30, 0 6px 24px #060d1c15;
+  --shadow-lg: 0 15px 45px #02071554;
+}
+:root[data-theme='dark'][data-accent] .app-shell {
+  --primary: var(--accent-ink);
+  --text-muted: inherit;
+  --warn: inherit;
+  --warn-bg: inherit;
+  --success: inherit;
+  --success-bg: inherit;
+}
+:root[data-theme='dark'] {
+  scrollbar-color: #465875 transparent;
+  ::selection {
+    background: #475b94;
+    color: white;
+  }
+  :is(input, select, textarea, button) {
+    color: inherit;
+  }
+  :is(input, textarea)::placeholder {
+    color: #8e9fb9;
+  }
+  :is(
+    .topbar,
+    .drawer,
+    .modal,
+    .panel-footer,
+    .timeline-card,
+    .table-card,
+    .pool-dock,
+    .pool-dock-header,
+    .tl-header,
+    .tl-day-header,
+    .tl-track,
+    .tl-person-col,
+    .tl-team-footer,
+    .tl-team-footer-track,
+    .tl-team-footer-label,
+    .bottom-deck.collapsed,
+    .data-table,
+    .sp-row,
+    .settings-footer,
+    .studio-presence,
+    .sp-batch
+  ) {
+    background-color: var(--surface);
+    color: var(--ink-strong);
+    border-color: var(--border);
+  }
+  .tl-team-footer-label {
+    background: var(--surface) !important;
+  }
+  :is(
+    .brand-title,
+    .panel-title,
+    .pool-dock-title,
+    .tl-corner-title,
+    .person-cell-name,
+    .tl-day-num,
+    .deck-card-title,
+    .deck-hours-summary strong,
+    .deck-member-name,
+    .kanban-col-title,
+    .kanban-card-title,
+    .schedule-workbench h3,
+    .data-table td,
+    .project-open,
+    .pool-card-name,
+    .sp-pics summary,
+    .drawer.project-editor,
+    .project-heading h3
+  ) {
+    color: var(--ink-strong);
+  }
+  :is(
+    .tl-day-wk,
+    .person-cell-meta,
+    .bui-group-btn,
+    .segmented-btn,
+    .field-label,
+    .field-hint,
+    .pool-meta-text,
+    .pool-estimate,
+    .pool-card-footer,
+    .deck-node-text,
+    .deck-hours-total,
+    .deck-member-hrs,
+    .node-timeline-row,
+    .node-timeline-row time,
+    .kanban-owner,
+    .kanban-meta,
+    .kanban-node,
+    .companion-dialog small,
+    .sp-row span,
+    .sp-box small,
+    .sp-modal small,
+    .sp-pics small,
+    .sp-stack label,
+    .settings-layout nav button,
+    .project-rail button,
+    .project-heading,
+    .estimator,
+    .project-budget,
+    .project-budget small,
+    .project-content .field-label,
+    .stage-info span,
+    .stage-options summary,
+    .tentative-check-row,
+    .drawer-collapse-trigger,
+    .image-add-tile
+  ) {
+    color: var(--ink-quiet);
+  }
+  :is(
+    .input,
+    .textarea,
+    .select,
+    .bui-search-well,
+    .bui-btn-group,
+    .pool-group-pill,
+    .preset-chip,
+    .hours-step,
+    .day-buttons button,
+    .author-links button,
+    .about-links button,
+    .milestone-chip,
+    .pool-collapsed-rail,
+    .image-add-tile,
+    .sp-thumb-list button
+  ) {
+    background-color: var(--surface-quiet);
+    border-color: var(--border-strong);
+    color: var(--ink-strong);
+  }
+  :is(.bui-search-input, .hours-step button, .week-presets button, .week-capacity b, .settings-path button) {
+    color: var(--ink-quiet);
+  }
+  .btn:not(.btn-primary, .btn-ghost, .btn-danger-solid, .btn-active-soft, .team-online, .team-offline) {
+    background: var(--surface-quiet);
+    border-color: var(--border-strong);
+    color: var(--ink-strong);
+  }
+  .btn-ghost:not(.btn-danger) {
+    color: var(--ink-quiet);
+  }
+  :is(
+      .btn:not(.btn-primary, .btn-danger-solid, .team-online, .team-offline),
+      .pool-group-pill,
+      .preset-chip,
+      .day-buttons button,
+      .author-links button,
+      .bui-group-btn,
+      .week-presets button,
+      .pool-collapsed-rail,
+      .node-timeline-row,
+      .sp-row,
+      .check-row
+    ):hover:not(:disabled) {
+    background-color: var(--track);
+    color: var(--ink-strong);
+  }
+  .btn.btn-danger:not(.btn-danger-solid),
+  .context-remove,
+  .context-remove svg {
+    color: var(--danger);
+  }
+  :is(
+    .btn.btn-primary,
+    .btn.btn-primary:not(:disabled),
+    .sp-tools > .tool-assistant,
+    .project-rail button[aria-current='page'],
+    .day-buttons button[aria-pressed='true'],
+    .pool-group-pill.active,
+    .rule-switch[aria-checked='true'],
+    .tl-day-header.today .tl-day-num
+  ) {
+    background: linear-gradient(165deg, var(--primary-top), var(--accent));
+    color: white;
+    border-color: transparent;
+  }
+  :is(
+    .sp-tools,
+    .kanban-col,
+    .pool-dock-list,
+    .settings-layout > nav,
+    .project-rail,
+    .segmented,
+    .pool-dock-header .segmented,
+    .bottom-deck,
+    .tl-corner,
+    .tl-month-cell,
+    .data-table thead th,
+    .assistant-pages,
+    .week-plan,
+    .project-content .participant-add-box,
+    .drawer-section:not(.drag-over),
+    .project-content .drawer-milestones-block,
+    .sp-box,
+    .team-modal .team-section,
+    .estimator,
+    .practice-board
+  ) {
+    background: #152035;
+    border-color: var(--border);
+  }
+  :is(.tl-month-cell, .tl-corner, .data-table thead th, .segmented-btn:hover) {
+    color: var(--ink-quiet);
+  }
+  :is(
+    .sliding-thumb,
+    .segmented-btn.active,
+    .assistant-pages button[aria-pressed='true'],
+    .pool-card,
+    .kanban-card,
+    .deck-card,
+    .schedule-nodes,
+    .project-budget,
+    .stage-card,
+    .practice-project,
+    .practice-row button,
+    .collab-popover
+  ) {
+    background: var(--surface-quiet);
+    border-color: var(--border);
+    color: var(--ink-strong);
+  }
+  :is(#tool-menu, #timeline-options, .tl-bar-collab-btn) {
+    background: var(--sheet);
+    color: var(--ink-strong);
+    border-color: var(--border);
+  }
+  :is(
+    .segmented-btn.active,
+    .settings-layout nav button[aria-pressed='true'],
+    .project-rail button:hover,
+    .settings-layout nav button:not([aria-pressed='true']):hover,
+    .btn-active-soft,
+    .tl-day-header.today,
+    .first-tip,
+    .alert-info,
+    .assistant-pages button[aria-pressed='true'],
+    .toolbar .btn-active-soft:not(:disabled)
+  ) {
+    background: var(--accent-soft);
+    color: var(--primary);
+    border-color: var(--border);
+  }
+  .segmented.has-slider .segmented-btn.active {
+    background: none;
+  }
+  .input:focus,
+  .select:focus,
+  .textarea:focus,
+  .bui-search-well:focus-within {
+    background: var(--surface);
+    border-color: var(--primary);
+  }
+  .command-input .input {
+    background: transparent;
+  }
+  .tl-day-header.nonworkday:not(.today),
+  .tl-weekend-band {
+    background: var(--bg-nonworkday);
+  }
+  #person-timeline .tl-day-header.nonworkday:not(.today) .tl-day-num,
+  .tl-day-header.nonworkday .tl-day-num {
+    color: var(--text-muted);
+  }
+  .tl-week-divider {
+    background: var(--border);
+  }
+  .tl-var-track {
+    background-image: linear-gradient(to right, #93b4f210 1px, transparent 1px);
+  }
+  .tl-row:not(.drop-target):hover > :is(.tl-track, .tl-person-col),
+  .data-table tbody tr:hover {
+    background-color: #1e2d48;
+  }
+  .person-avatar {
+    background: color-mix(in srgb, var(--avatar-color) 18%, var(--surface));
+    color: color-mix(in srgb, var(--avatar-color) 38%, white);
+  }
+  :is(.tl-bar:not(.dragging, .tentative), .pg-main-bar, .pg-sub-bar) {
+    background-color: color-mix(in srgb, var(--bar-color) 28%, var(--surface));
+    color: color-mix(in srgb, var(--bar-color) 30%, white);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar-color) 58%, var(--border));
+  }
+  .tl-bar:not(.dragging, .tentative):hover {
+    background-color: color-mix(in srgb, var(--bar-color) 36%, var(--surface));
+  }
+  .tl-bar:not(.tentative)
+    :is(.tl-bar-name, .tl-bar-badge, .tl-short-details, .tl-bar-note-tag, .tl-bar-multi, .tl-bar-line2) {
+    color: color-mix(in srgb, var(--bar-color) 24%, white);
+  }
+  .tl-bar:not(.tentative) :is(.tl-bar-multi, .tl-bar-note-tag, .tl-bar-badge) {
+    background-color: #0d18384f;
+  }
+  .tl-bar.tentative,
+  :is(.pg-main-bar, .pg-sub-bar).tentative {
+    background: var(--track);
+    color: var(--ink-quiet);
+  }
+  .tl-bar.tentative
+    :is(.tl-bar-name, .tl-bar-badge, .tl-bar-note-tag, .tl-bar-multi, .tl-bar-line2, .tl-short-details) {
+    background: none;
+    color: var(--ink-quiet);
+  }
+  .tl-load-cell-abs .tl-load-label {
+    color: var(--ink-quiet);
+  }
+  .tl-team-cell.calm .tl-team-pill,
+  .backup-summary,
+  .backup-summary small,
+  .project-budget span:has(svg),
+  .join-check,
+  .share-live {
+    background: var(--success-bg);
+    color: var(--success);
+  }
+  .tl-team-cell.full .tl-team-pill {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  .tl-team-cell.over .tl-team-pill,
+  .person-overload-pill,
+  .pill-danger,
+  .team-notice {
+    color: var(--danger);
+    background: var(--danger-bg);
+  }
+  .hours-meter {
+    --meter: #6ee4c7;
+  }
+  .hours-meter[data-state='gap'] {
+    --meter: var(--warn);
+  }
+  .hours-meter[data-state='extra'] {
+    --meter: var(--danger);
+  }
+  :is(
+    .hours-meter div,
+    .deck-progress-track,
+    .deck-member-chip,
+    .project-budget div,
+    .kanban-col-head .count-pill,
+    .project-rail button small,
+    .count-pill,
+    .pill-muted
+  ) {
+    background: var(--track);
+    color: var(--ink-quiet);
+  }
+  .kanban-col:not(.drag-over) {
+    background: color-mix(in srgb, var(--column) 7%, #131d30);
+  }
+  .kanban-col.drag-over {
+    background: color-mix(in srgb, var(--column) 18%, #131d30);
+  }
+
+  :is(
+    .bui-group-btn,
+    .kanban-owner,
+    .kanban-empty,
+    .sp-row,
+    .tl-day-header,
+    .tl-header,
+    .tl-day-header.nonworkday,
+    .settings-line,
+    .project-rail,
+    .project-budget,
+    .stage-card,
+    .project-content .drawer-section,
+    .project-heading,
+    .stage-options,
+    .tl-person-col,
+    .project-rail button,
+    .tl-month-row,
+    .pool-dock-filters,
+    .team-row,
+    .about-links,
+    .field
+  ) {
+    border-color: var(--border);
+  }
+  .tl-load-strip {
+    background: #111b2a70;
+    border-bottom-color: #50628040;
+  }
+  .tl-load-fill {
+    background: #41516b;
+  }
+  .mini-ring circle:first-child {
+    stroke: var(--track);
+  }
+  .tl-load-cell-abs:is(.overload, .nonworkday-conflict) {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+  .tl-load-cell-abs:is(.overload, .nonworkday-conflict) .tl-load-label {
+    color: var(--danger);
+  }
+  .tl-day-header.today .tl-day-wk {
+    color: var(--ink-strong);
+  }
+  .tl-day-header.today .tl-day-num {
+    color: white;
+  }
+  .kanban-node.next,
+  .pool-card-footer.highlight {
+    color: var(--warn);
+  }
+  .sp-tools {
+    background: linear-gradient(#1a2741, #152035);
+  }
+  .topbar .topbar-actions .btn:not(.btn-primary, .team-online, .team-offline, .workspace-focus):not(:hover) {
+    background: transparent;
+    border-color: transparent;
+  }
+  .project-art {
+    background: repeating-linear-gradient(to right, transparent 0 16px, #334663 16px 17px);
+  }
+  .summary-cover {
+    background: var(--surface-quiet);
+  }
+  .figure-placeholder {
+    background:
+      radial-gradient(circle at 50% 42%, #ffffff1a 0 34%, transparent 35%),
+      linear-gradient(
+        125deg,
+        color-mix(in srgb, var(--project-color) 14%, var(--surface-quiet)),
+        color-mix(in srgb, var(--project-color) 37%, var(--surface-quiet))
+      );
+    color: color-mix(in srgb, var(--project-color) 32%, white);
+  }
+  .finish-preview,
+  .ai-note,
+  .ai-metrics span,
+  .companion-dialog code,
+  .practice-row button {
+    background: var(--surface-quiet);
+    color: var(--ink-quiet);
+    border-color: var(--border);
+  }
+  .finish-preview span,
+  .ai-metrics span b {
+    color: var(--ink-strong);
+  }
+  .project-issue,
+  .project-issue:hover,
+  .drop-confirm p,
+  .ai-metrics span.alert-count {
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
+  .ai-metrics span.alert-count b {
+    color: var(--warn);
+  }
+  .role-choices button,
+  .role-choices button > svg,
+  .project-rail button:hover,
+  .stage-initial,
+  .role-choices button:hover {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    border-color: var(--border-strong);
+  }
+  .role-choices button:last-child,
+  .role-choices button:last-child > svg,
+  .role-choices button:last-child strong,
+  .ai-metrics span:first-child:not(.alert-count),
+  .ai-metrics span:first-child b,
+  .stage-info small,
+  .stage-card:nth-child(odd) .stage-initial {
+    background: var(--success-bg);
+    color: var(--success);
+    border-color: #35625e;
+  }
+  .role-choices button:hover {
+    border-color: var(--primary);
+  }
+  .role-choices button span,
+  .team-section .field-hint {
+    color: var(--ink-quiet);
+  }
+  .role-choices button b,
+  .project-issue span,
+  .assistant-pages button:not([aria-pressed='true']),
+  .companion-dialog .panel-title,
+  .team-section strong,
+  .settings-content .settings-line strong,
+  .about-banner h2 {
+    color: var(--ink-strong);
+  }
+  .about-banner,
+  .timeline-card:has(> .welcome),
+  .timeline-card:has(> .empty-state),
+  .table-card:has(> .empty-state) {
+    background: radial-gradient(ellipse at 80% 48%, #293b64, transparent 50%), var(--surface);
+    color: var(--ink-strong);
+  }
+  .about-banner p,
+  .about-banner h2 span,
+  .dev-status,
+  .settings-modal .settings-path code {
+    color: var(--ink-quiet);
+  }
+  .settings-path > svg,
+  .settings-path button:hover,
+  .author-links a,
+  .day-buttons button:not([aria-pressed='true']) span {
+    color: var(--ink-quiet);
+  }
+  .settings-path code,
+  .settings-modal .settings-path code {
+    background: transparent;
+  }
+  .sample-grid,
+  .welcome-schedule {
+    background: var(--surface-quiet);
+    border-color: var(--border);
+  }
+  .sample-grid span {
+    background: var(--surface);
+    color: var(--ink-quiet);
+  }
+  .practice-row span {
+    background: var(--surface-quiet);
+    color: var(--ink-quiet);
+  }
+  .project-content .participant-add-box :is(input.input, textarea.textarea),
+  .project-content :is(input.input, textarea.textarea) {
+    background: var(--surface-quiet);
+    color: var(--ink-strong);
+    border-color: var(--border-strong);
+  }
+  .project-content .summary-hero .overview-name:not(:focus, :hover) {
+    background: transparent;
+    border-color: transparent;
+  }
+  .project-issue span {
+    color: var(--warn);
+  }
+  .project-context button.context-remove {
+    color: var(--danger);
+  }
+  .project-context button.context-remove:is(:hover, :focus-visible) {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+  .app-shell[data-focus='true'] .workspace-focus {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  .topbar .nav-tabs .sliding-thumb {
+    background: #32435f;
+  }
+  .command-group button[aria-selected='true'] i {
+    color: var(--primary);
+  }
+}

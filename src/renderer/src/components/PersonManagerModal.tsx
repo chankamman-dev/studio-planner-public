@@ -129,6 +129,7 @@ export const PersonManagerModal: React.FC<PersonManagerModalProps> = ({
                 type="text"
                 className="input"
                 placeholder="例如：林小川"
+                autoFocus aria-label="新增成员姓名"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 disabled={busy}
