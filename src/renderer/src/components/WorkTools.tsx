@@ -294,47 +294,66 @@ export function WorkTools({
   }
   return (
     <>
-      <div className="sp-tools">
+      <aside className="sp-tools" aria-label="工作区工具">
         <button
           className="sp-search"
           title="全局搜索 Ctrl+K"
+          aria-label="全局搜索"
           aria-keyshortcuts="Control+k"
           onClick={() => {
             search('')
             show('全局搜索')
           }}
         >
-          <Search size={15} />
-          全局搜索
+          <Search />
+          搜索
         </button>
-        <button title="撤销上次项目操作 Ctrl+Z" disabled={busy || !!meta.cachedAt} onClick={() => undo()}>
-          <Undo2 size={15} />
-        </button>
-        <button title="重做 Ctrl+Y" disabled={busy || !!meta.cachedAt} onClick={() => undo(true)}>
-          <Redo2 size={15} />
-        </button>
-        <span className="sp-line" />
         {tabs.slice(0, 2).map(([name, Icon]) => (
           <button
             key={name}
             className={name === '通知' ? 'sp-bell' : 'desk-button'}
             onClick={() => show(name)}
             title={name}
-            aria-label={name}
+            aria-label={name === '通知' && count ? '通知，' + count + ' 条未读' : name}
           >
-            <Icon key={name === '通知' ? count : name} size={15} />
-            <span>{name}</span>
+            <Icon key={name === '通知' ? count : name} />
+            {name === '通知' ? name : '工作台'}
             {name === '通知' && count > 0 && <em key={count}>{count > 99 ? '99+' : count}</em>}
           </button>
         ))}
+        {overload > 0 && (
+          <button className="risk-btn" title={'查看 ' + overload + ' 处超负荷'} onClick={ai}>
+            <AlertTriangle />
+            超负荷<em>{overload > 99 ? '99+' : overload}</em>
+          </button>
+        )}
+        <span className="sp-line" />
+        <button
+          className="undo-tool"
+          title="撤销上次项目操作 Ctrl+Z"
+          disabled={busy || !!meta.cachedAt}
+          onClick={() => undo()}
+        >
+          <Undo2 />
+          撤销
+        </button>
+        <button
+          className="undo-tool"
+          title="重做 Ctrl+Y"
+          disabled={busy || !!meta.cachedAt}
+          onClick={() => undo(true)}
+        >
+          <Redo2 />
+          重做
+        </button>
         <button
           className="tools-more"
           popoverTarget="tool-menu"
           title="操作历史、导入与导出"
           aria-label="更多工具"
         >
-          <Ellipsis size={17} />
-          <span>更多工具</span>
+          <Ellipsis />
+          更多
         </button>
         <div id="tool-menu" popover="auto">
           {tabs.slice(2).map(([name, Icon]) => (
@@ -345,52 +364,55 @@ export function WorkTools({
                 show(name)
               }}
             >
-              <Icon size={15} />
+              <Icon size={16} />
               {name}
             </button>
           ))}
         </div>
         <div className="team-grow" />
-        {overload > 0 && (
-          <button className="risk-btn" title="查看超负荷详情" onClick={ai}>
-            <AlertTriangle size={14} />
-            超负荷 {overload} 处
-          </button>
-        )}
-        {meta.backupError && (
-          <span className="sp-error" title={meta.backupError}>
-            {meta.backupError}
-          </span>
-        )}
-        {live && (
-          <>
-            <button title={share ? '关闭光标共享' : '开启光标共享'} onClick={() => setShare(!share)}>
-              <MousePointer2 size={14} />
-              {share ? '共享光标' : '隐藏光标'}
-            </button>
-            <button onClick={team} className="sp-avatars">
-              {peers.slice(0, 6).map((p, i) => (
-                <b
-                  key={p.id}
-                  style={{ background: colors[i % colors.length] }}
-                  title={p.name + ' · ' + (projects.find((v) => v.id === p.editing)?.name || '在线')}
-                >
-                  {p.name[0]}
-                </b>
-              ))}
-              {peers.length + 1} 人在线
-            </button>
-          </>
-        )}
-        <button className="tool-assistant" title="排期体检、AI 问答与 Agent 设置" onClick={ai}>
-          <Sparkles size={15} />
-          小拍助手{agent && <b>MCP</b>}
-        </button>
         <button className="tool-guide" title="上手练习" aria-label="上手练习" onClick={guide}>
-          <CircleHelp size={15} />
-          <span>上手练习</span>
+          <CircleHelp />
+          练习
         </button>
-      </div>
+        <button
+          className="tool-assistant"
+          title="排期体检、AI 问答与 Agent 设置"
+          aria-label="小拍助手"
+          onClick={ai}
+        >
+          <Sparkles />
+          小拍{agent && <b>MCP</b>}
+        </button>
+      </aside>
+      {(meta.backupError || live) && (
+        <div className="studio-presence">
+          {meta.backupError && (
+            <span className="sp-error" title={meta.backupError}>
+              {meta.backupError}
+            </span>
+          )}
+          {live && (
+            <>
+              <button title={share ? '关闭光标共享' : '开启光标共享'} onClick={() => setShare(!share)}>
+                <MousePointer2 size={14} />
+                {share ? '共享光标' : '隐藏光标'}
+              </button>
+              <button onClick={team} className="sp-avatars">
+                {peers.slice(0, 6).map((p, i) => (
+                  <b
+                    key={p.id}
+                    style={{ background: colors[i % colors.length] }}
+                    title={p.name + ' · ' + (projects.find((v) => v.id === p.editing)?.name || '在线')}
+                  >
+                    {p.name[0]}
+                  </b>
+                ))}
+                {peers.length + 1} 人在线
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {live && peers.some((p) => p.editing) && (
         <div className="sp-editing">
           {peers

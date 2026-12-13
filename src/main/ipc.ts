@@ -6,7 +6,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { projectInput } from './projectInput'
 import { Workspace } from './workspace'
 import type { TeamCommand } from '../shared/types'
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import {
   AppSettings,
   IpcResult,
@@ -19,6 +19,7 @@ import {
 import { AttachmentStore } from './attachments'
 import { StudioDatabase } from './database'
 import { loadDemoData } from './demoSeed'
+import { aboutLinks } from '../shared/about'
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -57,6 +58,12 @@ export function registerIpcHandlers(
       throw Error('仅限主窗口使用助手')
     team.adminOnly()
     return assistant.run(cmd)
+  }))
+  ipcMain.handle('studio:aboutLink', (event, key: unknown) => wrapAsyncHandler(async () => {
+    if (event.sender !== getMainWindow()?.webContents || event.senderFrame !== event.sender.mainFrame)
+      throw Error('仅限主窗口打开链接')
+    if (key !== 'author' && key !== 'x' && key !== 'project' && key !== 'issues') throw Error('未知链接')
+    await shell.openExternal(aboutLinks[key])
   }))
   ipcMain.handle('studio:work', (_event, cmd) => wrapAsyncHandler(() => team.work(cmd)))
   ipcMain.on('studio:move', (_event, p) => team.move(p))

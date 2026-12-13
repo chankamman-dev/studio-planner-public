@@ -1,3 +1,4 @@
+import { HoursMeter } from './HoursMeter'
 import { Pai, CalendarWelcome } from './Pai'
 import { usePreference } from '../utils/preferences'
 import React, { useMemo, useState } from 'react'
@@ -234,17 +235,24 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
           <div className="empty-state">
             <Pai size={64} mood="looking" />
             <div className="empty-state-title">没有符合筛选条件的项目</div>
-            <p className="empty-state-desc">试试清空搜索关键字或切换进度 / IP / 成员筛选。</p>
+            <button className="btn" onClick={() => {
+              setKeyword('')
+              setGroupFilter('')
+              setIpFilter('')
+              setStatusFilter('')
+              setOwnerFilter('')
+              setOnlyUnscheduled(false)
+            }}>清除筛选</button>
           </div>
         ) : (
           <table className="data-table">
             <thead>
               <tr>
-                <th style={{ width: '32%' }}>项目 / 缩略图 / 属性</th>
-                <th>进度 / 等级</th>
+                <th style={{ width: '32%' }}>项目</th>
+                <th>等级与进度</th>
                 <th>负责人 / 参与成员</th>
                 <th>排期范围</th>
-                <th>计划 / 已排 / 未排</th>
+                <th>已排 / 计划</th>
                 <th style={{ width: 124, textAlign: 'right' }}>操作</th>
               </tr>
             </thead>
@@ -391,30 +399,14 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
                     </td>
 
                     <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
-                      {row.plannedMinutes === 0 ? (
-                        <span className="pill pill-muted">待定</span>
-                      ) : (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontWeight: 700 }}>
-                            {formatHoursWithUnit(row.scheduledMinutes)} /{' '}
-                            {formatHoursWithUnit(row.plannedMinutes)}
-                          </span>
-                          {row.unscheduledMinutes > 0 ? (
-                            <span className="pill pill-sm pill-warn">
-                              未排 {formatHoursWithUnit(row.unscheduledMinutes)}
-                            </span>
-                          ) : (
-                            <span className="pill pill-sm pill-ok">已排满</span>
-                          )}
-                        </div>
-                      )}
+                      <HoursMeter scheduled={row.scheduledMinutes} planned={row.plannedMinutes} />
                     </td>
 
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', gap: 6 }}>
+                      <div className="project-actions">
                         <button
                           type="button"
-                          className="btn btn-sm"
+                          className="btn btn-sm btn-ghost"
                           onClick={() => onEditProject(row.project)}
                         >
                           <Pencil size={12} />

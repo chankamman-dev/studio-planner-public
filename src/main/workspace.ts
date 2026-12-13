@@ -189,6 +189,7 @@ export class Workspace {
         ) as WorkspaceSnapshot
         if (!cache.meta.cachedAt || cache.meta.profile !== this.profile(prefs.last))
           throw Error('离线排期不属于当前连接')
+        cache.meta.appVersion = app.getVersion()
         this.cached = cache
       } else if (cmd.action === 'join' || cmd.action === 'resume') {
         if (!safeStorage.isEncryptionAvailable()) throw new Error('当前系统无法安全保存连接凭据')

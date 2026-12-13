@@ -1,3 +1,4 @@
+import type { AboutLink } from '../shared/about'
 import type { AiCommand, AiResult } from '../shared/insights'
 import type {
   StudioEvent,
@@ -21,6 +22,7 @@ export interface StudioApi {
   work: (cmd: WorkCommand) => Promise<IpcResult<WorkResult>>
   move: (p: Partial<Presence>) => void
   subscribe: (fn: (event: StudioEvent) => void) => () => void
+  openAboutLink: (key: AboutLink) => Promise<IpcResult<void>>
   checkForUpdates: () => Promise<void>
   team: (cmd: TeamCommand) => Promise<IpcResult<TeamStatus>>
   getSnapshot: (since?: string) => Promise<IpcResult<WorkspaceSnapshot | null>>

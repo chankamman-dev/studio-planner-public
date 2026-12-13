@@ -1,7 +1,7 @@
 import { usePreference } from '../utils/preferences'
 import React, { useMemo, useState } from 'react'
 import { Flag, Users } from 'lucide-react'
-import { formatHoursWithUnit } from '@shared/scheduler'
+import { HoursMeter } from './HoursMeter'
 import type { Allocation, Person, Project, SaveProjectPayload } from '@shared/types'
 import {
   collectModelGroups,
@@ -13,6 +13,7 @@ import {
 import { getPoolReviewBadge } from './TimelineView'
 
 interface KanbanBoardViewProps {
+  today: string
   people: Person[]
   projects: Project[]
   allocations: Allocation[]
@@ -71,6 +72,7 @@ const COLUMNS: KanbanColumnDef[] = [
 ]
 
 export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
+  today,
   people,
   projects,
   allocations,
@@ -179,6 +181,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
       <div className="toolbar">
         <div className="toolbar-group">
           <input
+            aria-label="筛选看板项目"
             type="text"
             className="input input-sm"
             style={{ width: 210 }}
@@ -214,8 +217,20 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
               ))}
             </select>
           )}
+          {(keyword || ipFilter || groupFilter) && (
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                setKeyword('')
+                setIpFilter('')
+                setGroupFilter('')
+              }}
+            >
+              清除筛选
+            </button>
+          )}
         </div>
-        <div className="field-hint">拖动项目卡片到不同列即可快速更新项目进度，点击卡片编辑排期与参考图</div>
+        <div className="field-hint">拖动卡片更改进度，点击查看详情</div>
       </div>
 
       <div className="kanban-board">
@@ -246,26 +261,38 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
               </div>
 
               <div className="kanban-col-body">
+                {!items.length && (
+                  <div className="kanban-empty">
+                    {dragProjId
+                      ? '放到这里，改为「' + col.targetStatus + '」'
+                      : keyword || ipFilter || groupFilter
+                        ? '没有匹配的项目'
+                        : '暂无项目'}
+                  </div>
+                )}
                 {items.map((proj) => {
                   const list = allocsByProject.get(proj.id) ?? []
                   const schedMins = list.reduce((s, a) => s + a.minutes, 0)
-                  const gapMins = Math.max(0, proj.plannedMinutes - schedMins)
-                  const pct =
-                    proj.plannedMinutes > 0
-                      ? Math.min(100, Math.round((schedMins / proj.plannedMinutes) * 100))
-                      : 0
                   const participantNames = Array.from(new Set(list.map((a) => a.personId)))
                     .map((id) => peopleById.get(id)?.name)
                     .filter((n): n is string => Boolean(n))
                   const cover = proj.images[0]
                   const gradeTone = getGradeTone(proj.grade)
                   const statusTone = getStatusTone(proj.status)
-                  const node = getPoolReviewBadge(proj)
+                  const node = getPoolReviewBadge(proj, today)
 
                   return (
                     <div
                       key={proj.id}
                       className={`kanban-card ${dragProjId === proj.id ? 'dragging' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          onOpenProject(proj)
+                        }
+                      }}
                       draggable
                       onDragStart={() => setDragProjId(proj.id)}
                       onDragEnd={() => {
@@ -286,85 +313,42 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
                       )}
                       <div className="kanban-card-head">
                         <span className="pool-card-dot" style={{ background: proj.color }} />
-                        <div className="kanban-card-title">{proj.name}</div>
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        <div className="kanban-card-title" title={proj.name}>
+                          {proj.name}
+                        </div>
                         {proj.grade && (
                           <span
-                            className="pill pill-sm"
-                            style={{
-                              background: gradeTone.bg,
-                              color: gradeTone.color,
-                              borderColor: gradeTone.border
-                            }}
+                            className="pool-grade-tag"
+                            style={{ background: gradeTone.bg, color: gradeTone.color }}
                           >
                             {proj.grade}
                           </span>
                         )}
+                      </div>
+                      <div className="kanban-meta">
                         {proj.status && (
                           <span
-                            className="pill pill-sm"
-                            style={{
-                              background: statusTone.bg,
-                              color: statusTone.color,
-                              borderColor: statusTone.border
-                            }}
+                            className="soft-tag"
+                            style={{ background: statusTone.bg, color: statusTone.color }}
                           >
                             {proj.status}
                           </span>
                         )}
-                        {proj.sku && (
-                          <span className="pill pill-sm pill-muted tabular">SKU {proj.sku}</span>
-                        )}
-                        {proj.ip && <span className="pill pill-sm pill-muted">{proj.ip}</span>}
+                        {proj.ip && <span title={proj.ip}>{proj.ip}</span>}
+                        {proj.sku && <span title={proj.sku}>SKU {proj.sku}</span>}
                       </div>
-
                       {node && (
-                        <div>
-                          <span className={`pool-card-node tabular ${node.highlight ? '' : 'subtle'}`}>
-                            <Flag size={10} />
-                            {node.text}
-                          </span>
+                        <div className={'kanban-node tabular' + (node.highlight ? ' next' : '')}>
+                          <Flag size={12} />
+                          {node.text}
                         </div>
                       )}
-
-                      {proj.plannedMinutes > 0 && (
-                        <div className="deck-card-progress tabular" style={{ marginTop: 2 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-                            <span>
-                              {formatHoursWithUnit(schedMins)} / {formatHoursWithUnit(proj.plannedMinutes)}
-                            </span>
-                            {gapMins > 0 ? (
-                              <span style={{ color: 'var(--warn)', fontWeight: 700 }}>
-                                缺 {formatHoursWithUnit(gapMins)}
-                              </span>
-                            ) : (
-                              <span style={{ color: 'var(--success)', fontWeight: 600 }}>已排满</span>
-                            )}
-                          </div>
-                          <div className="deck-progress-track">
-                            <div
-                              className="deck-progress-bar"
-                              style={{
-                                width: `${pct}%`,
-                                background: gapMins > 0 ? '#f59e0b' : proj.color
-                              }}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
-                        {participantNames.length > 0 ? (
-                          <span className="pill pill-sm pill-muted">
-                            <Users size={10} />
-                            {participantNames.join('、')}
-                          </span>
-                        ) : (
-                          <span className="field-hint">
-                            负责人：{peopleById.get(proj.ownerId)?.name ?? '待分配'}
-                          </span>
-                        )}
+                      <HoursMeter scheduled={schedMins} planned={proj.plannedMinutes} />
+                      <div className="kanban-owner">
+                        <Users size={13} />
+                        {participantNames.length
+                          ? participantNames.join('、')
+                          : '负责人 · ' + (peopleById.get(proj.ownerId)?.name ?? '待分配')}
                       </div>
                     </div>
                   )

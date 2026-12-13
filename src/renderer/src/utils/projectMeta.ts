@@ -14,30 +14,30 @@ export interface BadgeTone {
 
 export function getStatusTone(status: string): BadgeTone {
   if (!status) {
-    return { bg: '#ebebeb', color: '#525252', border: 'transparent' }
+    return { bg: '#eef1f6', color: '#525252', border: 'transparent' }
   }
   if (status.includes('建模中')) {
     return { bg: '#dbeafe', color: '#1447e6', border: 'transparent' }
   }
   if (status.includes('修改') || status.includes('送审')) {
-    return { bg: '#fff085', color: '#874b00', border: 'transparent' }
+    return { bg: '#fff0d6', color: '#874b00', border: 'transparent' }
   }
   if (status.includes('已完成') || status.includes('已发红蜡')) {
-    return { bg: '#d8f999', color: '#3d6300', border: 'transparent' }
+    return { bg: '#dcf6ed', color: '#10745e', border: 'transparent' }
   }
   if (status.includes('等待启动')) {
-    return { bg: '#ebebeb', color: '#404040', border: 'transparent' }
+    return { bg: '#eef1f6', color: '#404040', border: 'transparent' }
   }
   if (status.includes('插画')) {
     return { bg: '#f3e8ff', color: '#7e22ce', border: 'transparent' }
   }
   if (status.includes('暂停')) {
-    return { bg: '#ffccd3', color: '#a30037', border: 'transparent' }
+    return { bg: '#ffe5e8', color: '#a30037', border: 'transparent' }
   }
   if (status.includes('签约')) {
-    return { bg: '#fce7f3', color: '#c4005c', border: 'transparent' }
+    return { bg: '#fce7f3', color: '#aa305e', border: 'transparent' }
   }
-  return { bg: '#ebebeb', color: '#404040', border: 'transparent' }
+  return { bg: '#eef1f6', color: '#404040', border: 'transparent' }
 }
 
 export function getGradeTone(grade: string): BadgeTone {
@@ -49,11 +49,11 @@ export function getGradeTone(grade: string): BadgeTone {
     case 'A':
       return { bg: '#dbeafe', color: '#1447e6', border: 'transparent' }
     case 'B':
-      return { bg: '#a2f4fd', color: '#005f78', border: 'transparent' }
+      return { bg: '#d9f3fa', color: '#005f78', border: 'transparent' }
     case 'C':
-      return { bg: '#ebebeb', color: '#525252', border: 'transparent' }
+      return { bg: '#eef1f6', color: '#525252', border: 'transparent' }
     default:
-      return { bg: '#ebebeb', color: '#525252', border: 'transparent' }
+      return { bg: '#eef1f6', color: '#525252', border: 'transparent' }
   }
 }
 

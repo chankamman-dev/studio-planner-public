@@ -262,46 +262,6 @@
   background: var(--primary-soft);
   color: var(--primary);
 }
-.sp-tools {
-  padding: 6px 20px 9px;
-  background: white;
-  border-color: var(--border);
-}
-.sp-tools button {
-  transition:
-    background 0.16s,
-    color 0.16s;
-  height: 30px;
-  white-space: nowrap;
-}
-.sp-tools button:hover:not(:disabled) {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-.sp-tools .sp-search {
-  background: var(--bg-app);
-  width: clamp(154px, 15vw, 244px);
-  border: 1px solid var(--border);
-  margin-right: 8px;
-  border-radius: 9px;
-  color: var(--text-secondary);
-}
-.sp-search::after {
-  content: 'Ctrl K';
-  margin-left: auto;
-  font:
-    11px/16px 'Segoe UI',
-    sans-serif;
-  background: white;
-  border: 1px solid var(--border);
-  padding: 0 5px;
-  border-radius: 5px;
-}
-.sp-tools em {
-  background: #ffe8df;
-  color: #ab411f;
-  animation: icon-arrive 0.36s var(--pop);
-}
 .sp-bell:hover svg,
 .sp-bell:has(em) svg {
   transform-origin: 50% 15%;
@@ -309,37 +269,6 @@
 }
 .sp-bell:has(em):hover svg {
   animation-name: ring-again;
-}
-.sp-tools .topbar-stats {
-  display: flex;
-  margin-right: 6px;
-  gap: 12px;
-}
-.stat-chip:not(.danger) {
-  background: none;
-  padding-inline: 1px;
-  color: var(--text-secondary);
-  gap: 6px;
-}
-.stat-chip:not(.danger)::before {
-  content: '';
-  background: #6071ed;
-  border-radius: 50%;
-  width: 7px;
-  height: 7px;
-}
-.stat-chip:nth-child(2)::before {
-  background: #ff8869;
-}
-.stat-chip.danger {
-  background: #fff0ec;
-  color: #b93822;
-}
-.sp-tools .sp-error {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 @keyframes icon-arrive {
   from {
@@ -553,7 +482,6 @@
 }
 @media (max-width: 1280px) {
   .topbar,
-  .sp-tools,
   .main-content {
     padding-inline: 12px;
   }
@@ -566,12 +494,6 @@
   .topbar-actions .btn {
     padding-inline: 8px;
   }
-  .sp-tools .topbar-stats {
-    gap: 6px;
-  }
-  .sp-tools:has(.sp-avatars) .stat-chip:not(.danger) {
-    display: none;
-  }
 }
 @media (max-width: 1130px) {
   .nav-tab {
@@ -582,15 +504,6 @@
   }
   .topbar-actions .btn {
     padding-inline: 6px;
-  }
-  .sp-tools .sp-search {
-    width: 128px;
-  }
-  .sp-tools:has(.sp-avatars) .sp-search::after {
-    display: none;
-  }
-  .sp-tools:has(.sp-avatars) .sp-search {
-    width: auto;
   }
 }
 @media (max-width: 1000px) {
@@ -716,9 +629,6 @@
   }
   .topbar {
     height: 54px;
-  }
-  .sp-tools {
-    padding-block: 4px 6px;
   }
   .main-content {
     padding-block: 6px 8px;

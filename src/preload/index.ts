@@ -1,3 +1,4 @@
+import type { AboutLink } from '../shared/about'
 import type { AiCommand, AiResult } from '../shared/insights'
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
@@ -28,6 +29,7 @@ const studioApi = {
       ipcRenderer.removeListener('studio:event', listener)
     }
   },
+  openAboutLink: (key: AboutLink): Promise<IpcResult<void>> => ipcRenderer.invoke('studio:aboutLink', key),
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke('updates:check'),
   team: (cmd: TeamCommand): Promise<IpcResult<TeamStatus>> => ipcRenderer.invoke('team:command', cmd),
   getSnapshot: (since?: string): Promise<IpcResult<WorkspaceSnapshot | null>> =>

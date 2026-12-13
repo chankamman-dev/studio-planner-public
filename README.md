@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <strong>v0.7.0 Beta 4</strong> · 上方下载为 <a href="https://github.com/chankamman-dev/studio-planner-public/releases/tag/v0.6.0">0.6.0 正式版</a>
+  <strong>v0.7.0 Beta 6</strong> · 上方下载为 <a href="https://github.com/chankamman-dev/studio-planner-public/releases/tag/v0.6.0">0.6.0 正式版</a>
 </p>
 
 ![人员时间轴，展示五位设计师的两周排期、待排卡片和每日团队负荷](docs/showcase/timeline.png)
@@ -33,7 +33,7 @@
 2. **估算工作量**　新建项目，填入款数和单款工时。例如 6 款 × 24 小时，共需 144 小时。再设置送审节点和截止日。
 3. **排进时间轴**　把待排项目拖到成员对应的日期。拖动两端调整工期，若还有缺口，打开项目添加分工。
 
-> **想先试一试？** 点击「上手练习」，在独立示例中练习排期，不影响团队项目。本文配图使用虚构数据，点击图片可放大查看。
+> **想先试一试？** 点击左侧「练习」，在独立示例中练习排期，不影响团队项目。本文配图使用虚构数据，点击图片可放大查看。
 
 <a name="beta"></a>
 
@@ -57,6 +57,6 @@
 
 正式版数据保存在 <code>%APPDATA%\Studio Planner</code>。备份前先退出应用，再复制整个目录。请把备份留在自己的设备上。
 
-可从「设置 → 检查更新」获取新版本。当前安装包未签名，请从本仓库的 [Releases](https://github.com/chankamman-dev/studio-planner-public/releases) 下载。
+可从「设置 → 关于 → 检查更新」获取新版本。当前安装包未签名，请从本仓库的 [Releases](https://github.com/chankamman-dev/studio-planner-public/releases) 下载。
 
 </details>

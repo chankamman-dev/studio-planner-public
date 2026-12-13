@@ -78,6 +78,10 @@ async function run(win) {
     return result.data
   }
   const cmd = (action, extra) => api('team', { action, ...extra })
+  // The compact rail uses shorter labels, with full accessible names.
+  const clickTool = (name) =>
+    until(() => js(`!![...document.querySelectorAll('.sp-tools > button')].find(b =>
+      b.checkVisibility() && !b.disabled && b.getAttribute('aria-label') === ${JSON.stringify(name)} && (b.click(), true))`), name)
   const click = (label) =>
     until(
       () =>
@@ -184,18 +188,18 @@ async function run(win) {
     assert.equal((await api('getSnapshot')).allocations[0].date, '2026-12-10')
     await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'y',ctrlKey:true}))")
     await visible('已重做')
-    await click('更多工具')
+    await clickTool('更多工具')
     await click('操作历史')
     await visible('恢复到操作前')
     await click('完成')
-    await click('我的工作台')
+    await clickTool('我的工作台')
     await until(() => js(`!!document.querySelector('[aria-label=我的排期身份]')`), 'my view')
     await click('完成')
-    await click('全局搜索')
+    await clickTool('全局搜索')
     await fill('.sp-modal input', '主机已更新')
     await visible('1 个项目')
     await click('完成')
-    await click('更多工具')
+    await clickTool('更多工具')
     await click('导入与导出')
     await js(
       'window.spExports=[]; const make=URL.createObjectURL.bind(URL); URL.createObjectURL=blob=>{window.spBlob=blob;return make(blob)}; HTMLAnchorElement.prototype.click=async function(){const data=await window.spBlob.arrayBuffer();window.spExports.push([this.download,...new Uint8Array(data).slice(0,4)])};true'
@@ -218,6 +222,10 @@ async function run(win) {
     await visible('目标主机 127.0.0.1')
     await click('加入工作区')
     await visible('团队协作')
+    await click('关于')
+    await visible('chankamman')
+    assert(await js("!!document.querySelector('.about-only') && !document.querySelector('.settings-layout nav')"))
+    await click('完成')
     assert.equal(await js("window.studioApi.assistant({action:'enable'}).then(r=>r.ok)"), false)
     await visible('2 人在线')
     await wait(150)
@@ -322,7 +330,7 @@ if (!process.versions.electron) {
   })
   setTimeout(() => app.exit(1), 45000).unref()
   const entry = process.argv.includes('--packaged-resources')
-    ? '../release/studio-beta4/win-unpacked/resources/app.asar/out/main/index.js'
+    ? '../release/studio-beta6/win-unpacked/resources/app.asar/out/main/index.js'
     : '../out/main/index.js'
   require(entry)
 }

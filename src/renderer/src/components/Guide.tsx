@@ -62,31 +62,49 @@ export function Start({ member, people, team, guide, local }: StartProps) {
   return (
     <div className="timeline-card">
       <div className="empty-state welcome">
-        <CalendarWelcome />
-        <div className="empty-state-title">{member ? '等待团队添加成员' : '安排第一个手办项目'}</div>
-        <p className="empty-state-desc">
-          {member
-            ? '请联系主机管理员添加排期成员。你可以先在练习区试试拖拽。'
-            : '先添加一位设计师，再把项目放到时间轴上。'}
-        </p>
-        <div className="empty-state-actions">
-          {!member && (
-            <button className="btn btn-primary" onClick={people}>
-              <Users size={15} />
-              添加第一位成员
+        <div className="welcome-copy">
+          <CalendarWelcome />
+          <div className="empty-state-title">{member ? '等待团队添加成员' : '安排第一个手办项目'}</div>
+          <p className="empty-state-desc">
+            {member
+              ? '请联系主机管理员添加排期成员。你可以先在练习区试试拖拽。'
+              : '添加设计师、创建项目，再把项目拖到对应的日期。'}
+          </p>
+          <div className="empty-state-actions">
+            {!member && (
+              <button className="btn btn-primary" onClick={people}>
+                <Users size={15} />
+                添加第一位成员
+              </button>
+            )}
+            <button className="btn" onClick={guide}>
+              <Play size={14} />
+              试排一个项目
+            </button>
+          </div>
+          {local && (
+            <button className="join-link" onClick={team}>
+              <Network size={15} />
+              已有团队邀请？加入工作区 <ArrowRight size={14} />
             </button>
           )}
-          <button className="btn" onClick={guide}>
-            <Play size={14} />
-            试排一个项目
-          </button>
         </div>
-        {local && (
-          <button className="join-link" onClick={team}>
-            <Network size={15} />
-            已有团队邀请？加入工作区 <ArrowRight size={14} />
-          </button>
-        )}
+        <div className="welcome-schedule" aria-hidden="true">
+          <div className="welcome-head">
+            <strong>人员时间轴</strong>示例排期
+          </div>
+          <div className="sample-grid">
+            {['成员', '周一', '周二', '周三', '周四', '周五'].map((day) => (
+              <span key={day}>{day}</span>
+            ))}
+            <b>小禾</b>
+            <i>头雕建模</i>
+            <b>林川</b>
+            <i>服装拆件</i>
+            <b>阿岚</b>
+            <i>地台精修</i>
+          </div>
+        </div>
       </div>
     </div>
   )

@@ -109,7 +109,7 @@ export function AssistantPanel({ data, close, open, status }: Props) {
               ['已逾期', s.overdue],
               ['待反馈', s.pendingReviews]
             ].map(([k, v]) => (
-              <span key={k}>
+              <span key={k} className={k === '已逾期' && Number(v) > 0 ? 'alert-count' : ''}>
                 {k}
                 <b>{v}</b>
               </span>

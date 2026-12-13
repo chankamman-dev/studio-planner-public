@@ -37,7 +37,7 @@ export function CalendarBrand({ today }: { today: string }) {
         <Pai key={today + '-' + turn} size={38} />
       </button>
       <div>
-        <div className="brand-title">Studio Planner</div>
+        <div className="brand-title">Studio <span>Planner</span></div>
         <div className="brand-sub tabular">{date}</div>
       </div>
     </div>

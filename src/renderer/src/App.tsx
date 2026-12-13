@@ -6,6 +6,7 @@ import {
   CalendarRange,
   FolderKanban,
   GanttChart,
+  Info,
   KanbanSquare,
   Plus,
   Network,
@@ -77,7 +78,7 @@ export const App: React.FC = () => {
   })
 
   const [toast, setToast] = useState<ToastState | null>(null)
-  const navSlider = useSlidingIndicator(activeTab)
+  const navSlider = useSlidingIndicator(snapshot && !loadError ? activeTab : null)
 
   const showToast = useCallback(
     (message: string, isError = false, undoPayload?: SaveProjectPayload | null) => {
@@ -435,29 +436,27 @@ export const App: React.FC = () => {
             {offline ? '连接中断' : member ? '团队协作' : mode === 'host' ? '共享中' : '协作'}
           </button>
           {!member && (
-            <>
-              <button
-                type="button"
-                className="btn compact-action"
-                title="人员管理"
-                aria-label="人员管理"
-                onClick={() => setPeopleModalOpen(true)}
-              >
-                <Users size={15} />
-                <span>人员管理</span>
-              </button>
-              <button
-                type="button"
-                className="btn compact-action"
-                aria-label="设置"
-                onClick={() => setSettingsModalOpen(true)}
-                title="工作日与数据设置"
-              >
-                <Settings size={15} />
-                <span>设置</span>
-              </button>
-            </>
+            <button
+              type="button"
+              className="btn compact-action"
+              title="人员管理"
+              aria-label="人员管理"
+              onClick={() => setPeopleModalOpen(true)}
+            >
+              <Users size={15} />
+              <span>人员管理</span>
+            </button>
           )}
+          <button
+            type="button"
+            className="btn compact-action"
+            aria-label={member ? '关于' : '设置'}
+            onClick={() => setSettingsModalOpen(true)}
+            title={member ? '关于 Studio Planner' : '排期规则、数据与备份、关于'}
+          >
+            {member ? <Info size={15} /> : <Settings size={15} />}
+            <span>{member ? '关于' : '设置'}</span>
+          </button>
           <button
             type="button"
             className="btn btn-primary"
@@ -566,6 +565,7 @@ export const App: React.FC = () => {
             )}
             {activeTab === 'kanban' && (
               <KanbanBoardView
+                today={snapshot.meta.today}
                 people={snapshot.people}
                 projects={snapshot.projects}
                 allocations={snapshot.allocations}
@@ -659,7 +659,8 @@ export const App: React.FC = () => {
           attachmentsDir={snapshot.meta.attachmentsDir}
           appVersion={snapshot.meta.appVersion}
           canLoadDemo={canLoadDemo && mode === 'local'}
-          sharing={mode === 'host'}
+          mode={mode}
+          onRefresh={refreshSnapshot}
           onSaveSettings={handleSaveSettings}
           onLoadDemo={handleLoadDemo}
           onClose={() => setSettingsModalOpen(false)}

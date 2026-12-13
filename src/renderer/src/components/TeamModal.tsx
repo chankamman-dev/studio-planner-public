@@ -139,8 +139,8 @@ export function TeamModal({
       {info?.mode === 'local' && route === 'pick' && (
         <>
           <div className="team-intro">
-            <h2>你想怎样协作？</h2>
-            <p>先让两台电脑连上同一个办公室网络。</p>
+            <h2>一起安排团队项目</h2>
+            <p>两台电脑先连入同一办公室网络，再选择你的角色。</p>
           </div>
           {again && (
             <section className="team-section">
@@ -171,17 +171,17 @@ export function TeamModal({
             <button onClick={() => go('host')} disabled={busy}>
               <Monitor />
               <b>邀请同事</b>
-              <span>我来共享本机排期，管理团队成员。</span>
+              <span>共享这台电脑的项目和参考图，管理加入的成员。</span>
               <strong>
-                设置主机 <ArrowRight size={15} />
+                选择网络 <ArrowRight size={15} />
               </strong>
             </button>
             <button onClick={() => go('join')} disabled={busy}>
               <UserPlus />
               <b>我有邀请</b>
-              <span>我收到了邀请，想加入团队一起编辑。</span>
+              <span>粘贴同事发来的一次性邀请。本机项目和图片不会上传。</span>
               <strong>
-                加入工作区 <ArrowRight size={15} />
+                粘贴邀请 <ArrowRight size={15} />
               </strong>
             </button>
           </div>
@@ -190,7 +190,7 @@ export function TeamModal({
       {info?.mode === 'local' && route !== 'pick' && (
         <button className="back-role" disabled={busy} onClick={() => go('pick')}>
           <ArrowLeft size={14} />
-          重新选择身份
+          返回协作首页
         </button>
       )}
       {info?.mode === 'local' && route === 'host' && (

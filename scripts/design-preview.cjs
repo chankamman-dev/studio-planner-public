@@ -17,6 +17,10 @@ if (!process.versions.electron) {
   process.exitCode = result.status ?? 1
 } else {
   const { app, BrowserWindow } = electron
+  // Exercise the IPC link targets without launching a browser in the test.
+  const opened = []
+  electron.shell.openExternal = async url => { opened.push(url) }
+  app.getVersion = () => require('../package.json').version
   const profile = process.env.STUDIO_PREVIEW_ROOT
   assert(profile)
   app.setPath('appData', profile)
@@ -32,7 +36,7 @@ if (!process.versions.electron) {
     'Wi-Fi': [{ address: '192.168.1.34', internal: false }]
   })
   require('../out/main/index.js')
-  setTimeout(() => app.exit(1), 45000).unref()
+  setTimeout(() => app.exit(1), 65000).unref()
   app
     .whenReady()
     .then(async () => {
@@ -52,11 +56,17 @@ if (!process.versions.electron) {
         assert(frame && !frame.isEmpty())
         fs.writeFileSync(path.join(out, name + '.png'), frame.toPNG())
         const issues = await js(
-          `[...document.querySelectorAll('.topbar,.sp-tools,.nav-tabs,.topbar-actions,.toolbar')].filter(el=>el.scrollWidth>el.clientWidth+1||el.getBoundingClientRect().right>innerWidth+1).map(el=>el.className)`
+          `[...document.querySelectorAll('.topbar,.sp-tools,.nav-tabs,.topbar-actions,.toolbar,.settings-content,.settings-footer')].filter(el=>el.scrollWidth>el.clientWidth+1||el.getBoundingClientRect().right>innerWidth+1).map(el=>el.className)`
         )
         console.log(name, frame.getSize(), issues)
         if (issues.length) throw Error('clipped controls')
       }
+      const click = async selector => {
+        await run('document.querySelector(' + JSON.stringify(selector) + ').click()')
+        await wait(75)
+      }
+      const openSettings = () => click('.topbar [aria-label=设置]')
+      const page = n => click('.settings-layout nav button:nth-child(' + n + ')')
       await shot('welcome', 1250)
       await run("document.querySelector('.brand-pai').click()")
       await run("document.querySelector('.welcome .empty-state-actions button:last-child').click()")
@@ -66,9 +76,34 @@ if (!process.versions.electron) {
       await shot('practiced')
       assert.equal(await js('(async()=> (await window.studioApi.getSnapshot()).data.projects.length)()'), 0)
       await run("document.querySelector('.companion-dialog .btn-icon').click()")
-      assert.equal(await js('(async()=> (await window.studioApi.loadDemoData()).ok)()'), true)
+      await openSettings()
+      await page(2)
+      await click('.demo-row button')
+      await wait(250)
+      assert.equal(await js('(async()=> (await window.studioApi.getSnapshot()).data.projects.length)()'), 4)
       await win.loadFile(path.resolve('out/renderer/index.html'))
       await shot('workspace', 950)
+      assert(await js("!!document.querySelector('.nav-tabs .sliding-thumb')"))
+      const range = () => js("document.querySelector('.tl-corner-sub').innerText")
+      const before = await range()
+      const left = await js("document.querySelector('#person-timeline').scrollLeft")
+      await run("document.querySelector('#person-timeline').scrollLeft += 1600")
+      await wait(350)
+      assert.notEqual(await range(), before)
+      assert(await js("[...document.querySelectorAll('.person-cell-meta')].every(x=>x.innerText.includes('已排 0h'))"))
+      await run("document.querySelector('#person-timeline').scrollLeft = " + left)
+      await wait(350)
+      assert.equal(await range(), before)
+      await run(`{
+        const input = document.querySelector('.pool-dock input')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'__no_matching_project__')
+        input.dispatchEvent(new Event('input',{bubbles:true}))
+      }`)
+      await wait(200)
+      assert(await js("document.querySelector('.pool-empty')?.innerText.includes('清除筛选')"))
+      await run("document.querySelector('.pool-empty button').click()")
+      await wait(150)
+      assert(await js("!!document.querySelector('.pool-card')"))
       assert(
         await js("document.querySelector('.topbar-actions').getBoundingClientRect().right<=innerWidth-138")
       )
@@ -102,6 +137,7 @@ if (!process.versions.electron) {
       for (const width of [1024, 1131, 1281]) {
         win.setContentSize(width, 660)
         await shot('compact-' + width, 460)
+        assert(await js("document.querySelector('.tool-assistant').getBoundingClientRect().bottom <= innerHeight"))
         assert(
           await js("document.querySelector('.topbar-actions').getBoundingClientRect().right<=innerWidth-138")
         )
@@ -111,12 +147,65 @@ if (!process.versions.electron) {
       for (const [i, name] of ['gantt', 'board', 'list'].entries()) {
         await run("document.querySelectorAll('.nav-tab')[" + (i + 1) + '].click()')
         await shot(name)
+        if (name === 'board') {
+          assert(await js("document.querySelector('.kanban-board').scrollWidth <= document.querySelector('.kanban-board').clientWidth"))
+          assert(await js("!!document.querySelector('.hours-meter')"))
+        }
       }
       await run("document.querySelector('.sp-search').click()")
       await shot('search')
       await run("document.querySelector('.sp-modal button[aria-label=关闭]').click()")
       await run("document.querySelector('.topbar-actions .btn-primary').click()")
       await shot('editor')
+      await win.loadFile(path.resolve('out/renderer/index.html'))
+      await wait(700)
+      win.setContentSize(1024, 660)
+      await openSettings()
+      await shot('settings')
+      const checkSettings = async () => {
+        assert(await js("document.querySelector('.settings-modal').clientWidth >= 760"))
+        assert(await js("document.querySelector('.settings-content').scrollHeight <= document.querySelector('.settings-content').clientHeight + 1"))
+      }
+      await checkSettings()
+      await page(3)
+      await shot('about')
+      await checkSettings()
+      assert(await js("document.querySelector('.about-banner h2 span').getBoundingClientRect().right < document.querySelector('.about-calendar .pai').getBoundingClientRect().left"))
+      await page(1)
+      assert.equal(await js("document.querySelector('.week-capacity b').innerText"), '40 小时')
+      for (let i = 1; i <= 5; i++) await click('.day-buttons button:nth-child(' + i + ')')
+      assert(await js("document.querySelector('.settings-footer .btn-primary').disabled"))
+      await click('.week-presets button:last-child')
+      await click('[aria-label=减少半小时]')
+      assert.equal(await js("document.querySelector('.week-capacity b').innerText"), '45 小时')
+      await page(3)
+      assert.equal(await js("document.querySelector('.credit-row strong').innerText"), 'chankamman')
+      for (const id of ['author', 'x', 'project', 'issues']) await click('[data-link=' + id + ']')
+      assert.deepEqual(opened, [
+        'https://github.com/chankamman-dev',
+        'https://x.com/chankamman1',
+        'https://github.com/chankamman-dev/studio-planner-public',
+        'https://github.com/chankamman-dev/studio-planner-public/issues'
+      ])
+      assert.equal(await js("window.studioApi.openAboutLink('other').then(r=>r.ok)"), false)
+      await click('.settings-modal .btn-icon')
+      assert(await js("document.querySelector('.settings-footer [role=alert]').innerText.includes('尚未保存')"))
+      await click('.settings-footer .btn-primary')
+      await page(1)
+      await click('.rule-switch')
+      await click('.settings-footer .btn-primary')
+      await wait(400)
+      const snapshot = await js("window.studioApi.getSnapshot().then(r=>r.data)")
+      assert.deepEqual(snapshot.settings.workdays, [1,2,3,4,5,6])
+      assert.equal(snapshot.settings.defaultDailyCapacityMinutes, 450)
+      assert.equal(snapshot.settings.showOverload, false)
+      await openSettings()
+      await page(2)
+      await click('.backup-summary button')
+      await shot('settings-data')
+      assert(await js("document.querySelector('.settings-footer').innerText.includes('已备份')"))
+      assert.equal(await js("document.querySelectorAll('.settings-path').length"), 3)
+      await click('.settings-modal .btn-icon')
       win.setMinimumSize(600, 300)
       win.setContentSize(864, 354)
       await win.loadFile(require('./pai-gallery.cjs')(out))

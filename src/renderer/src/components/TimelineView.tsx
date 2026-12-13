@@ -1,3 +1,5 @@
+import { visibleDays, summarizeDays } from '../utils/visibleDays'
+import { Pai } from './Pai'
 import { usePreference } from '../utils/preferences'
 import { useBarSelection } from './BarSelection'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -87,7 +89,7 @@ type RowDensity = 'comfortable' | 'compact'
 
 const PRESET_WIDTHS: Record<ZoomPreset, number> = {
   week: 108,
-  biweek: 60,
+  biweek: 56,
   month: 34,
   quarter: 22
 }
@@ -239,7 +241,7 @@ const MiniRing: React.FC<{
           fill="none"
           stroke={color}
           strokeWidth={strokeWidth}
-          strokeLinecap="round"
+          strokeLinecap={clamped ? 'round' : 'butt'}
           strokeDasharray={c}
           strokeDashoffset={offset}
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
@@ -442,9 +444,30 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     return { workdayFlags: flags, nonWorkdayBands: bands, weekStartOffsets: mondayOffsets }
   }, [dates, settings.workdays])
 
+  // Keep all 15 weeks of cells, updating the summary only after scrolling settles.
+  const [span, setSpan] = useState({ first: 0, end: 14 })
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const measure = () => {
+      const label = el.querySelector('.tl-corner')?.getBoundingClientRect().width ?? 172
+      const next = visibleDays(el.scrollLeft, el.clientWidth - label, dayWidthRef.current, dates.length)
+      setSpan(prev => prev.first === next.first && prev.end === next.end ? prev : next)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    el.addEventListener('scrollend', measure)
+    const frame = requestAnimationFrame(measure)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      el.removeEventListener('scrollend', measure)
+    }
+  }, [dayWidth, dates.length])
+  const spanLabel = [dates[span.first], dates[span.end - 1]].map(formatShortMonthDay).join(' – ')
   const windowWorkdayCount = useMemo(
-    () => workdayFlags.reduce((sum, wd) => sum + (wd ? 1 : 0), 0),
-    [workdayFlags]
+    () => workdayFlags.slice(span.first, span.end).filter(Boolean).length,
+    [workdayFlags, span]
   )
 
   const todayIndex = useMemo(() => {
@@ -539,6 +562,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       })
   }, [projects, allocMinutesByProject, filterProjectId, filterPersonId, participantsByProject])
 
+  const poolFiltered = Boolean(dockGroup || dockQuery.trim() || dockStatus)
   const allModelGroups = useMemo(() => collectModelGroups(projects), [projects])
 
   const handleSelectDockGroup = (grp: string) => {
@@ -806,7 +830,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       if (scroller) {
         if (anchorClientX !== undefined) {
           const rect = scroller.getBoundingClientRect()
-          const cursorOffset = anchorClientX - rect.left - 168
+          const cursorOffset = anchorClientX - rect.left - (scroller.querySelector('.tl-corner')?.getBoundingClientRect().width ?? 172)
           const cursorDayFloat = (cursorOffset + scroller.scrollLeft) / prevW
           nextScrollLeft = Math.max(0, Math.round(cursorDayFloat * clamped - cursorOffset))
         } else {
@@ -1177,7 +1201,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             : null
 
   const zoomSlider = useSlidingIndicator(activePreset)
-  const dockTabSlider = useSlidingIndicator(`${dockTab}-${scopedUnscheduledCount}-${scopedTotalCount}`)
+  const dockTabSlider = useSlidingIndicator(`${dockOpen}-${dockTab}-${scopedUnscheduledCount}-${scopedTotalCount}`)
 
   const hasFilter = Boolean(filterPersonId || filterProjectId)
 
@@ -1252,6 +1276,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           <input
             type="date"
             className="input input-sm tabular"
+            aria-label="跳转到日期"
             style={{ width: 124 }}
             value={jumpDate}
             onChange={(e) => {
@@ -1453,6 +1478,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     type="text"
                     className="bui-search-input"
                     placeholder="搜项目 / IP / 编码..."
+                    aria-label="筛选排期池项目"
                     value={dockQuery}
                     onChange={(e) => setDockQuery(e.target.value)}
                   />
@@ -1462,6 +1488,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   <select
                     className="select select-sm"
                     style={{ flex: 1, minWidth: 0 }}
+                    aria-label="按进度筛选排期池"
                     value={dockStatus}
                     onChange={(e) => setDockStatus(e.target.value)}
                   >
@@ -1489,8 +1516,18 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
 
               <div className="pool-dock-list">
                 {dockProjects.length === 0 ? (
-                  <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12 }}>
-                    {dockTab === 'unscheduled' ? '当前所有项目均已排入时间轴' : '无匹配项目'}
+                  <div className="pool-empty">
+                    <Pai size={42} mood={poolFiltered ? 'looking' : 'happy'} />
+                    {poolFiltered ? (
+                      <>
+                        没有匹配的项目
+                        <button className="btn btn-sm" onClick={() => {
+                          setDockQuery('')
+                          setDockStatus('')
+                          handleSelectDockGroup('')
+                        }}>清除筛选</button>
+                      </>
+                    ) : projects.length ? '所有项目都已排入时间轴' : '新建项目后，在这里拖动排期'}
                   </div>
                 ) : (
                   dockProjects.map((proj) => {
@@ -1504,6 +1541,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       <div
                         key={proj.id}
                         className="pool-card"
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            onOpenProject(proj)
+                          }
+                        }}
                         draggable
                         onDragStart={(e) => {
                           setPoolDragProjectId(proj.id)
@@ -1563,6 +1608,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             {proj.sku && (
                               <span className="pool-meta-text tabular">SKU {proj.sku}</span>
                             )}
+                            {schedMins === 0 && proj.plannedMinutes > 0 && (
+                              <span className="pool-estimate tabular">待排 {formatHoursWithUnit(proj.plannedMinutes)}</span>
+                            )}
                             {schedMins > 0 && (
                               <span className="pool-meta-ok tabular">
                                 已排 {formatHoursWithUnit(schedMins)}
@@ -1606,8 +1654,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 {/* Sticky 2-tier Header */}
                 <div className="tl-header">
                   <div className="tl-corner">
-                    <div className="tl-corner-title">成员 / 每日负荷</div>
-                    <div className="tl-corner-sub">拖入项目开始排期</div>
+                    <div className="tl-corner-title">成员 · 可见时段</div>
+                    <div className="tl-corner-sub tabular" title="按屏幕内的日期统计成员全部项目工时">{spanLabel}</div>
                   </div>
                   <div className="tl-header-dates tl-var-track-width">
                     <div className="tl-months-row">
@@ -1631,17 +1679,18 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                         return (
                           <div
                             key={date}
+                            title={date + " " + wk}
                             className={`tl-day-header tl-var-day tabular ${isToday ? 'today' : ''} ${!workday ? 'nonworkday' : ''}`}
                             style={{
                               borderLeft: isMonday ? '1px solid #cbd5e1' : undefined
                             }}
                           >
                             <span className="tl-day-num">
-                              {dayWidth >= 56 ? `${date.slice(5, 7)}/${date.slice(8, 10)}` : dayNum}
+                              {dayNum}
                             </span>
                             {dayWidth >= 28 && (
                               <span className="tl-day-wk">
-                                {isToday && dayWidth >= 40 ? '今' : wk.slice(1)}
+                                {isToday && dayWidth >= 40 ? '今天' : dayWidth >= 48 ? wk : wk.slice(1)}
                               </span>
                             )}
                           </div>
@@ -1666,6 +1715,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     overloadDays: 0,
                     activeLoadCells: []
                   }
+                  const visible = summarizeDays(pStat.activeLoadCells, span)
+                  const capacity = windowWorkdayCount * person.dailyCapacityMinutes
                   const avatarColor = pickStableColor(rowIdx)
                   const cleanName = person.name.replace(/[（(].*?[）)]/g, '').trim() || person.name
                   const avatarChar =
@@ -1680,18 +1731,22 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                         else rowRefs.current.delete(person.id)
                       }}
                     >
-                      <div className="tl-person-col">
+                      <div className="tl-person-col" title={
+                        spanLabel + ' · 全部项目已排 ' + formatHoursWithUnit(visible.minutes) + ' / 容量 ' + formatHoursWithUnit(capacity) +
+                        '\n完整 15 周已排 ' + formatHoursWithUnit(pStat.totalWindowMins) +
+                        (settings.showOverload ? ' · 超负荷 ' + pStat.overloadDays + ' 天' : '')
+                      }>
                         {(() => {
-                          const capTotal = Math.max(1, windowWorkdayCount * person.dailyCapacityMinutes)
-                          const loadPct = Math.round((pStat.totalWindowMins / capTotal) * 100)
+                          const capTotal = Math.max(1, capacity)
+                          const loadPct = Math.round((visible.minutes / capTotal) * 100)
                           const ringColor =
-                            settings.showOverload && pStat.overloadDays > 0
+                            settings.showOverload && visible.overloadDays > 0
                               ? '#e11d48'
                               : loadPct >= 80
-                                ? '#3080ff'
-                                : '#00c758'
+                                ? '#5464e9'
+                                : '#1ca58c'
                           return (
-                            <MiniRing percent={Math.max(8, loadPct)} size={38} strokeWidth={3} color={ringColor}>
+                            <MiniRing percent={loadPct} size={38} strokeWidth={3} color={ringColor}>
                               <div
                                 className="person-avatar"
                                 style={{ '--avatar-color': avatarColor } as React.CSSProperties}
@@ -1708,11 +1763,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           <div className="person-cell-meta tabular">
                             <span>
                               {formatHoursWithUnit(person.dailyCapacityMinutes)}/日 · 已排{' '}
-                              {formatHoursWithUnit(pStat.totalWindowMins)}
+                              {formatHoursWithUnit(visible.minutes)}
                             </span>
-                            {settings.showOverload && pStat.overloadDays > 0 && (
+                            {settings.showOverload && visible.overloadDays > 0 && (
                               <span className="person-overload-pill">
-                                超负荷 {pStat.overloadDays} 天
+                                超负荷 {visible.overloadDays} 天
                               </span>
                             )}
                           </div>
