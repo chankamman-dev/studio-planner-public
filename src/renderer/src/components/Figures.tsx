@@ -16,7 +16,7 @@ interface Props {
   sync: (count: number, hours: number) => void
 }
 export function Figures({ items, change, people, images, today, count, hours, preview, sync }: Props) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
   const [selected, pick] = useState('')
   const [left, setLeft] = useState('')
   const [right, setRight] = useState('')

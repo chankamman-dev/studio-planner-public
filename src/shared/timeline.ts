@@ -170,7 +170,9 @@ export function scheduleNewStage(person: Person, start: string, minutes: number,
   // One project/person/date is one database row, including partially booked days.
   const reserved = prior.map(a => ({ id: '', projectId: '', personId: person.id,
     date: a.date, minutes: person.dailyCapacityMinutes }))
-  const days = Math.ceil(minutes / person.dailyCapacityMinutes) + prior.length + 20
+  // Allow one extra workday per occupied date, even for long-running parallel projects.
+  const busy = new Set([...others, ...reserved].filter(a => a.personId === person.id && a.date >= start).map(a => a.date))
+  const days = Math.ceil(minutes / person.dailyCapacityMinutes) + busy.size
   const result = generateProjectSchedule({
     ownerId: person.id, startDate: start, endDate: findEndDateForWorkdays(start, days, workdays),
     plannedMinutes: minutes, personDailyCapacityMinutes: person.dailyCapacityMinutes,
@@ -239,7 +241,7 @@ export function findEndDateForWorkdays(
 ): string {
   let cur = startDate
   let found = 0
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 2000; i++) {
     if (isWorkday(cur, workdays)) {
       found += 1
       if (found >= workdayCount) return cur

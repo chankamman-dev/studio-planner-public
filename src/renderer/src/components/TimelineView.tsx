@@ -1,3 +1,4 @@
+import { effortDays, effortMinutes } from '../utils/effort'
 import { visibleDays, summarizeDays } from '../utils/visibleDays'
 import { Pai } from './Pai'
 import { usePreference } from '../utils/preferences'
@@ -32,7 +33,7 @@ import {
   isValidDateStr,
   isWorkday
 } from '@shared/dateUtils'
-import { formatHours, formatHoursWithUnit, hoursToMinutes } from '@shared/scheduler'
+import { formatHours, formatHoursWithUnit } from '@shared/scheduler'
 import {
   buildAddCollaboratorPayload,
   buildDropProjectPayload,
@@ -358,7 +359,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     x: number
     y: number
     personId: string
-    hoursText: string
+    daysText: string
     startDate: string
     note: string
     tentative: boolean
@@ -1052,7 +1053,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     if (allocations.some(a => a.projectId === project.id && a.personId === person.id)) {
       setQuickNote(null)
       setQuickCollab({ project, personId: person.id, startDate: dropDate,
-        hoursText: formatHours(person.dailyCapacityMinutes), note: '', tentative: false,
+        daysText: '1', note: '', tentative: false,
         x: Math.max(8, Math.min(e.clientX, window.innerWidth - 330)),
         y: Math.max(8, Math.min(e.clientY, window.innerHeight - 440)) })
       return
@@ -1101,7 +1102,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       x: popX,
       y: popY,
       personId: stage ? bar.personId : candidate?.id ?? '',
-      hoursText: stage ? formatHours(peopleById.get(bar.personId)!.dailyCapacityMinutes) : defaultHours,
+      daysText: stage ? '1' : effortDays(Number(defaultHours)*60,candidate?.dailyCapacityMinutes || 480),
       startDate: stage ? addDays(bar.endDate, 1) : proj.startDate || today,
       note: '',
       tentative: false
@@ -1159,7 +1160,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   const handleConfirmQuickCollab = () => {
     if (!quickCollab) return
     const collabPerson = peopleById.get(quickCollab.personId)
-    const mins = hoursToMinutes(Number(quickCollab.hoursText))
+    const mins = effortMinutes(quickCollab.daysText,collabPerson?.dailyCapacityMinutes || 480)
     if (!collabPerson || !mins || mins <= 0) return
 
     const undoPayload = projectToUndoPayload(quickCollab.project, allocations)
@@ -2402,10 +2403,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       {/* Quick Add Collaborator Popover */}
       {quickCollab && (() => {
         const proj = quickCollab.project
+        const capacity = peopleById.get(quickCollab.personId)?.dailyCapacityMinutes || 480
         const scheduled = allocMinutesByProject.get(proj.id) ?? 0
         const gap = Math.max(0, proj.plannedMinutes - scheduled)
         return (
-          <div className="collab-popover" style={{ left: quickCollab.x, top: quickCollab.y }}>
+          <div className="collab-popover" style={{ left: quickCollab.x, top: Math.max(52,Math.min(quickCollab.y,window.innerHeight-435)) }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
               <strong style={{ fontSize: 13 }}>追加阶段排期</strong>
               <button
@@ -2437,15 +2439,15 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             </div>
             <div className="form-grid-2">
               <div className="field">
-                <label className="field-label">分配工时 (h)</label>
+                <label className="field-label">预计工作天数</label>
                 <input
                   type="number"
                   className="input input-sm tabular"
-                  step="0.5"
-                  min="0.5"
-                  value={quickCollab.hoursText}
+                  step="any"
+                  min="0"
+                  value={quickCollab.daysText}
                   onChange={(e) =>
-                    setQuickCollab((prev) => (prev ? { ...prev, hoursText: e.target.value } : null))
+                    setQuickCollab((prev) => (prev ? { ...prev, daysText: e.target.value } : null))
                   }
                 />
               </div>
@@ -2468,11 +2470,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   className="preset-chip"
                   onClick={() =>
                     setQuickCollab((prev) =>
-                      prev ? { ...prev, hoursText: formatHours(gap) } : null
+                      prev ? { ...prev, daysText: effortDays(gap,capacity) } : null
                     )
                   }
                 >
-                  补齐缺口 {formatHoursWithUnit(gap)}
+                  剩余 {effortDays(gap,capacity)} 天
                 </button>
               )}
               {proj.hoursPerSku > 0
@@ -2483,23 +2485,23 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       className="preset-chip"
                       onClick={() =>
                         setQuickCollab((prev) =>
-                          prev ? { ...prev, hoursText: String(n * proj.hoursPerSku) } : null
+                          prev ? { ...prev, daysText: effortDays(n * proj.hoursPerSku*60,capacity) } : null
                         )
                       }
                     >
-                      {n}款 ({n * proj.hoursPerSku}h)
+                      {n}款
                     </button>
                   ))
-                : [24, 40, 80].map((h) => (
+                : [1, 3, 5].map((h) => (
                     <button
                       key={h}
                       type="button"
                       className="preset-chip"
                       onClick={() =>
-                        setQuickCollab((prev) => (prev ? { ...prev, hoursText: String(h) } : null))
+                        setQuickCollab((prev) => (prev ? { ...prev, daysText: String(h) } : null))
                       }
                     >
-                      {h}h
+                      {h} 天
                     </button>
                   ))}
             </div>
@@ -2546,7 +2548,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
-                onClick={handleConfirmQuickCollab}
+                disabled={!effortMinutes(quickCollab.daysText,capacity) || !isValidDateStr(quickCollab.startDate)} onClick={handleConfirmQuickCollab}
               >
                 追加排期
               </button>

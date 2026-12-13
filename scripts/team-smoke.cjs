@@ -262,7 +262,7 @@ async function run(win) {
     )
     await js("document.querySelectorAll('.nav-tab')[3].click()")
     await click('编辑')
-    await js("document.querySelector('.drawer-section-title svg.lucide-layers')?.closest('button')?.click()")
+    await js("document.querySelector('[data-page=media]').click()")
     if (!(await js("document.body.innerText.includes('添加款式')")))
       await js(
         "[...document.querySelectorAll('.drawer-collapse-trigger')].find(e=>e.innerText.includes('款式与送审')).click()"
@@ -273,6 +273,7 @@ async function run(win) {
     await click('版本对比')
     await visible('收起对比')
 
+    await js("document.querySelector('[data-page=basic]').click()")
     await fill('.drawer-identity-block input.input', '我的未保存草稿')
     signal('saved')
     await read('edited')
@@ -283,6 +284,7 @@ async function run(win) {
       '我的未保存草稿'
     )
     await click('取消')
+    await click('放弃修改')
     await assert.rejects(api('saveProject', { ...draft, id: p.id, expectedUpdatedAt: p.updatedAt }), /修改/)
     signal('checked')
     await read('restarted')
@@ -330,7 +332,7 @@ if (!process.versions.electron) {
   })
   setTimeout(() => app.exit(1), 45000).unref()
   const entry = process.argv.includes('--packaged-resources')
-    ? '../release/studio-beta6/win-unpacked/resources/app.asar/out/main/index.js'
+    ? `../release/studio-beta${require('../package.json').version.split('.').pop()}/win-unpacked/resources/app.asar/out/main/index.js`
     : '../out/main/index.js'
   require(entry)
 }

@@ -390,6 +390,7 @@ export const App: React.FC = () => {
               type="button"
               className={`nav-tab ${activeTab === 'timeline' ? 'active' : ''}`}
               aria-pressed={activeTab === 'timeline'}
+              title="看谁有空，拖动项目安排日期"
               onClick={() => setActiveTab('timeline')}
             >
               <CalendarRange size={15} />
@@ -399,6 +400,7 @@ export const App: React.FC = () => {
               type="button"
               className={`nav-tab ${activeTab === 'gantt' ? 'active' : ''}`}
               aria-pressed={activeTab === 'gantt'}
+              title="对照项目周期和送审节点"
               onClick={() => setActiveTab('gantt')}
             >
               <GanttChart size={15} />
@@ -408,6 +410,7 @@ export const App: React.FC = () => {
               type="button"
               className={`nav-tab ${activeTab === 'kanban' ? 'active' : ''}`}
               aria-pressed={activeTab === 'kanban'}
+              title="拖动卡片更新进度"
               onClick={() => setActiveTab('kanban')}
             >
               <KanbanSquare size={15} />
@@ -417,6 +420,7 @@ export const App: React.FC = () => {
               type="button"
               className={`nav-tab ${activeTab === 'projects' ? 'active' : ''}`}
               aria-pressed={activeTab === 'projects'}
+              title="查找项目，点名称编辑资料"
               onClick={() => setActiveTab('projects')}
             >
               <FolderKanban size={15} />

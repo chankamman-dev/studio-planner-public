@@ -124,11 +124,11 @@ export function FirstTip({
   return (
     <div className="first-tip">
       <Pai size={24} />
-      <strong>{empty ? '下一步 · 新建项目' : '最后一步 · 安排工时'}</strong>
+      <strong>{empty ? '下一步 · 新建项目' : '最后一步 · 安排成员'}</strong>
       <span>
         {empty
-          ? '填好项目名称、负责人和预计工时，保存后就能排期。'
-          : '将待排卡片拖到成员对应的日期，或打开项目添加分工。'}
+          ? '填好项目名称、确认负责人即可保存。'
+          : '拖动卡片到成员的开始日期，也可以打开项目，在「排期分工」中选人。'}
       </span>
       <button className="btn btn-sm" onClick={empty ? create : guide}>
         {empty ? '新建项目' : '练习拖拽'}
@@ -142,12 +142,12 @@ export function FirstTip({
 
 export function Practice({ close, start, label }: { close: () => void; start: () => void; label: string }) {
   const [day, choose] = useState(-1)
-  const [hours, set] = useState(8)
+  const [duration, setDuration] = useState(1)
   const [hover, over] = useState(-1)
-  const step = day < 0 ? 0 : hours === 8 ? 1 : 2
+  const step = day < 0 ? 0 : duration === 1 ? 1 : 2
   const copy = [
-    ['把项目放到时间轴', '将下方卡片拖到周一至周四，或直接点击日期。每人每天可用 8 小时。'],
-    ['给精修多留一天', '这项工作需要 12 小时。点「补齐 4 小时」，把剩余工时分配到下一天。'],
+    ['把项目放到时间轴', '将下方卡片拖到周一至周四，或直接点击日期。先给小林安排一天。'],
+    ['给精修多留一天', '预计需要两天。点「再加一天」，看看项目条如何延长。'],
     [
       '第一份排期完成了',
       '蓝色条显示已占用的日期。正式排期中可拖动项目条改期，拉动两端调整工期，点击查看分工。'
@@ -157,7 +157,7 @@ export function Practice({ close, start, label }: { close: () => void; start: ()
     <CompanionDialog title="上手练习" close={close}>
       <div className="lesson">
         <div className="lesson-progress">
-          {['放置项目', '补齐工时', '查看结果'].map((name, i) => (
+          {['放置项目', '调整工期', '查看结果'].map((name, i) => (
             <span key={name} className={i <= step ? 'lit' : ''}>
               {i < step ? <Check size={14} /> : i + 1} {name}
             </span>
@@ -175,12 +175,12 @@ export function Practice({ close, start, label }: { close: () => void; start: ()
             onDragEnd={() => over(-1)}
           >
             {step === 0 ? <GripVertical size={16} /> : <Check size={16} />}森林兔 · 头雕精修{' '}
-            <b>{day < 0 ? 0 : hours} / 12h</b>
+            <b>{day < 0 ? 0 : duration} / 2 天</b>
           </div>
           <div className="practice-row">
             <strong>小林</strong>
             {['周一', '周二', '周三', '周四', '周五'].map((d, i) => {
-              const used = day < 0 ? 0 : i === day ? 8 : i === day + 1 ? hours - 8 : 0
+              const used = day >= 0 && i >= day && i < day + duration
               return (
                 <button
                   key={d}
@@ -200,7 +200,7 @@ export function Practice({ close, start, label }: { close: () => void; start: ()
                   }}
                 >
                   {d}
-                  <span className={used ? 'placed' : ''}>{used ? used + 'h' : i === 4 ? '预留' : '＋'}</span>
+                  <span className={used ? 'placed' : ''}>{used ? (day===i?'开始':'完成') : i === 4 ? '预留' : '＋'}</span>
                 </button>
               )
             })}
@@ -214,7 +214,7 @@ export function Practice({ close, start, label }: { close: () => void; start: ()
               step === 2
                 ? () => {
                     choose(-1)
-                    set(8)
+                    setDuration(1)
                   }
                 : close
             }
@@ -222,8 +222,8 @@ export function Practice({ close, start, label }: { close: () => void; start: ()
             {step === 2 ? '再练一次' : '跳过练习'}
           </button>
           {step === 1 ? (
-            <button className="btn btn-primary" onClick={() => set(12)}>
-              补齐 4 小时
+            <button className="btn btn-primary" onClick={() => setDuration(2)}>
+              再加一天
             </button>
           ) : step === 2 ? (
             <button className="btn btn-primary" onClick={start}>

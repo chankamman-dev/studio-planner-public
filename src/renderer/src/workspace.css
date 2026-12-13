@@ -1300,3 +1300,10 @@ button.check-row:hover {
   background: #ffffff18;
   color: white;
 }
+
+/* Project titles are also keyboard-accessible edit actions. */
+.project-open {
+  border:0; background:none; text-align:left; padding:0; cursor:pointer;
+  color:inherit; font:inherit; overflow-wrap:anywhere;
+}
+.project-open:hover,.project-open:focus-visible {color:var(--primary);text-decoration:underline;text-underline-offset:3px}

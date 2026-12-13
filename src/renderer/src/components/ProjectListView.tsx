@@ -219,7 +219,7 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
             <CalendarWelcome />
             <div className="empty-state-title">还没有项目</div>
             <p className="empty-state-desc">
-              新建项目并上传参考图、设置进度与工时后，可直接拖拽到时间轴分配给一位或多位模型师。
+              先填写名称并确认负责人。保存后，可以在时间轴拖动项目安排成员。
             </p>
             <button
               type="button"
@@ -287,7 +287,7 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({
                         )}
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <span>{row.project.name}</span>
+                            <button type="button" className="project-open" title="打开项目" onClick={()=>onEditProject(row.project)}>{row.project.name}</button>
                             {row.project.images.length > 0 && (
                               <span className="pill pill-sm pill-muted" title="已附参考图">
                                 <ImageIcon size={10} />

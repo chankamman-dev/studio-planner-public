@@ -1704,54 +1704,6 @@ textarea {
   gap: 6px;
 }
 
-.drawer-kpi-bar {
-  background: #ffffff;
-  border-radius: 10px;
-  padding: 10px 12px;
-  box-shadow: 0 1px 1px 0 rgba(0, 0, 0, 0.05);
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.drawer-kpi-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.drawer-kpi-main {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.drawer-kpi-lbl {
-  font-size: 12px;
-  color: #737373;
-  font-weight: 500;
-}
-
-.drawer-kpi-num {
-  font-size: 15px;
-  font-weight: 600;
-  color: #0a0a0a;
-}
-
-.drawer-kpi-den {
-  font-size: 12px;
-  color: #a1a1a1;
-}
-
-.drawer-kpi-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 .drawer-milestones-block {
   display: flex;
   flex-direction: column;
@@ -1764,11 +1716,6 @@ textarea {
   display: flex;
   gap: 6px;
   align-items: center;
-}
-
-.drawer-daily-collapse {
-  padding-top: 6px;
-  border-top: 1px solid #ebebeb;
 }
 
 .drawer-collapse-trigger {
@@ -2067,21 +2014,6 @@ textarea {
   flex-wrap: wrap;
 }
 
-.alloc-add-bar {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  background: #ffffff;
-}
-
-.alloc-list {
-  max-height: 290px;
-  overflow-y: auto;
-}
-
 .alloc-row {
   display: flex;
   align-items: center;
@@ -2093,14 +2025,6 @@ textarea {
 
 .alloc-row:last-child {
   border-bottom: none;
-}
-
-.alloc-row.focused {
-  background: #eff6ff;
-}
-
-.alloc-row.out-of-range {
-  background: var(--danger-bg);
 }
 
 .alloc-date-info {
@@ -2236,32 +2160,6 @@ textarea {
   gap: 8px;
   flex-wrap: wrap;
   font-weight: 700;
-}
-
-.participant-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.participant-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 11px;
-  border-radius: 10px;
-  border: none;
-  background: #ffffff;
-  box-shadow: 0 1px 1px 0 rgba(0, 0, 0, 0.05);
-}
-
-.participant-row-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
 }
 
 .participant-add-box {
