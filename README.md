@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <strong>开发版 v0.8.0 Beta 1</strong> · 上方下载为 <a href="https://github.com/chankamman-dev/studio-planner-public/releases/tag/v0.6.0">0.6.0 正式版</a>
+  <strong>开发版 v0.8.0 Beta 2</strong> · 上方下载为 <a href="https://github.com/chankamman-dev/studio-planner-public/releases/tag/v0.6.0">0.6.0 正式版</a>
 </p>
 
 <picture>
@@ -45,9 +45,15 @@
 | [![用一页查看封面、截止日期和下一节点](docs/showcase/overview.png)](docs/showcase/overview.png) | [![74 人天的排期汇总为两行分工](docs/showcase/team.png)](docs/showcase/team.png) |
 | 点击项目名称、进度、负责人或日期就能修改。 | 按成员和阶段调整，工作量统一用人天显示。 |
 
+| [项目日期标记](docs/showcase/markers.png) | [剪刀工具](docs/showcase/scissors.png) |
+| :--- | :--- |
+| [![同一天，两个项目各有一条不同的备注](docs/showcase/markers.png)](docs/showcase/markers.png) | [![在排期条上预览切点和两段的人天](docs/showcase/scissors.png)](docs/showcase/scissors.png) |
+| 按 **M**，点击项目条上的某一天，选颜色、写备注。同项目的成员共享这条标记。 | 按 **C**，点击排期条。当天归右段，可以单独拖动。按 **Esc** 退出，**Ctrl+Z** 撤销。 |
+
+- **主栏滚轮** 在「季度」右边。左右拖动或滚动鼠标滚轮即可缩放，按住 **Shift** 细调，双击自适应窗口。
 - **右键排期条** 可改派、追加阶段、修改备注或取消这段排期。悬停先看项目摘要。
 - **Ctrl+K** 搜索项目和操作，也能查看本周交付与超负荷成员。**F8** 切换专注模式。
-- 在「设置 → 外观与动效」选择主题、强调色和动效。偏好保存在这台电脑上。
+- 在「设置 → 外观与动效」选择主题、强调色和动效，也能试听或关闭滚轮音效。偏好保存在这台电脑上。
 
 <a name="beta"></a>
 
@@ -64,7 +70,7 @@
 
 ## 使用与开发
 
-Windows 上可以创建独立的 [开发版桌面快捷方式](docs/guide.md#实时开发版)。双击启动后，本地界面改动会自动刷新，测试数据与安装版分开保存。编辑项目时，主进程重启和预加载重载会等到你保存或放弃草稿。
+Windows 上可以创建独立的 [开发版桌面快捷方式](docs/guide.md#实时开发版)。双击启动后，本地界面改动会自动刷新，测试数据与安装版分开保存。编辑项目或填写标记备注时，主进程重启和预加载重载会等到你保存或放弃草稿。
 
 [使用详解](docs/guide.md)　·　[开发、测试与打包](docs/guide.md#本地开发)　·　[提交问题](https://github.com/chankamman-dev/studio-planner-public/issues)
 

@@ -1,3 +1,5 @@
+import { DevDraftFlag } from './DevDraftFlag'
+import { sameStage, asDraft } from '@shared/segments'
 import type { EditorIntent } from '../utils/projectActions'
 import { ProjectOverview } from './ProjectOverview'
 import { useEditorTransition } from '../utils/motion'
@@ -38,31 +40,6 @@ import { getThumbnailUrl } from '../utils/projectMeta'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ImageLightbox } from './ImageLightbox'
 
-// Mount only for unsaved edits in the live development build.
-function DevDraftFlag() {
-  const [waiting, setWaiting] = useState(false)
-  React.useLayoutEffect(() => {
-    const hot = import.meta.hot
-    if (!hot) return
-    const hold = () => setWaiting(true)
-    hot.on('studio:deferred', hold)
-    hot.send('studio:draft', true)
-    return () => {
-      hot.off('studio:deferred', hold)
-      hot.send('studio:draft', false)
-    }
-  }, [])
-  return (
-    <small
-      className="unsaved-flag"
-      role="status"
-      title={waiting ? '已暂缓更新。保存项目或放弃修改后，开发版将自动重载。' : undefined}
-    >
-      {waiting ? '开发版待更新 · 请先保存' : '草稿未保存'}
-    </small>
-  )
-}
-
 type EditorPage = 'basic' | 'team' | 'media' | 'details'
 
 interface ProjectEditorDrawerProps {
@@ -83,6 +60,7 @@ interface ProjectEditorDrawerProps {
 }
 
 interface DraftRow {
+  segmentId?: string
   personId: string
   date: string
   minutes: number
@@ -90,7 +68,7 @@ interface DraftRow {
   tentative: boolean
 }
 
-const stageKey = (r: DraftRow) => JSON.stringify([r.personId, r.note, r.tentative])
+const stageKey = (r: DraftRow) => JSON.stringify([r.personId, r.note, r.tentative, r.segmentId])
 
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -187,13 +165,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
     return allocations
       .filter((a) => a.projectId === editingProject.id)
       .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : a.personId.localeCompare(b.personId)))
-      .map((a) => ({
-        personId: a.personId,
-        date: a.date,
-        minutes: a.minutes,
-        note: a.note ?? '',
-        tentative: Boolean(a.tentative)
-      }))
+      .map(asDraft)
   })
 
   // Quick Add Collaborator form inside「参与成员与分工」card
@@ -481,9 +453,7 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
       }
     }
     if (intent.action === 'adjust' || intent.action === 'transfer') {
-      const stage = stages.find(
-        (v) => v.first.personId === intent.stage.personId && v.first.note.trim() === intent.stage.note
-      )
+      const stage = stages.find((v) => sameStage(v.first, intent.stage))
       if (stage) beginAssignment(stage)
     }
   }, [])
@@ -508,7 +478,12 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
       const sameLabel = original.first.note === collabNote && original.first.tentative === collabTentative
       const note = uniqueNote(
         collabNote,
-        rows.filter((r) => r.personId === assignee.id && stageKey(r) !== adjusting)
+        rows.filter(
+          (r) =>
+            r.personId === assignee.id &&
+            r.segmentId === original.first.segmentId &&
+            stageKey(r) !== adjusting
+        )
       )
       return {
         combined: sameLabel
@@ -529,7 +504,8 @@ export const ProjectEditorDrawer: React.FC<ProjectEditorDrawerProps> = ({
         kept,
         allocations.filter((a) => a.projectId !== editingProject?.id),
         settings.workdays,
-        collabTentative
+        collabTentative,
+        original?.first.segmentId
       ).map((a) => ({ ...a, personId: assignee.id, note: a.note ?? '', tentative: !!a.tentative }))
       const combined = [...kept, ...next].sort(
         (a, b) => a.date.localeCompare(b.date) || a.personId.localeCompare(b.personId)

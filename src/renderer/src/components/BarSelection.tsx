@@ -7,7 +7,8 @@ export function useBarSelection(
   all: Allocation[],
   people: Person[],
   save: (payloads: SaveProjectPayload[]) => Promise<boolean>,
-  readOnly = false
+  readOnly = false,
+  onToggle?: () => void
 ) {
   const [keys, set] = useState<Map<string, string>>(new Map())
   const [offset, shift] = useState(0)
@@ -26,6 +27,7 @@ export function useBarSelection(
         e.button !== 0 ||
         !(e.target instanceof Element) ||
         !e.target.closest('.tl-track') ||
+        e.target.closest('.project-date-pin') ||
         (!active && !e.shiftKey && !e.ctrlKey && !e.metaKey)
       )
         return
@@ -114,7 +116,10 @@ export function useBarSelection(
       <button
         type="button"
         className={'btn btn-sm ' + (active ? 'btn-active-soft' : '')}
-        onClick={() => toggle(!active)}
+        onClick={() => {
+          onToggle?.()
+          toggle(!active)
+        }}
         title="Ctrl 点选或 Shift 框选排期条"
       >
         多选

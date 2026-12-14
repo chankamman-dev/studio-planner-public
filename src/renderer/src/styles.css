@@ -478,38 +478,6 @@ textarea {
   box-shadow: 0 1px 1px 0 rgba(0, 0, 0, 0.06);
 }
 
-.zoom-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 74px;
-  height: 18px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.zoom-slider::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 99px;
-  background: #ebebeb;
-}
-
-.zoom-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 13px;
-  height: 13px;
-  margin-top: -4.5px;
-  border-radius: 99px;
-  background: #155dfc;
-  border: 2px solid #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  transition: transform 0.12s ease;
-}
-
-.zoom-slider:hover::-webkit-slider-thumb {
-  transform: scale(1.12);
-}
-
 /* BoardUI Sunken Inputs & Crisp Bordered Select Triggers */
 .input,
 .textarea {

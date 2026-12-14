@@ -46,6 +46,7 @@ if (!process.versions.electron) {
       fs.mkdirSync(out, { recursive: true })
       const win = BrowserWindow.getAllWindows()[0]
       const wc = win.webContents
+      wc.setAudioMuted(true) // Never play the test wheel through the user's speakers.
       wc.on('console-message', (e) => {
         if (e.level === 'error' || e.level === 'warning')
           console.error(e.message?.slice(0, 360), e.sourceId?.slice(-40), e.lineNumber)
@@ -65,6 +66,12 @@ if (!process.versions.electron) {
         await wait(ms)
         assert(frame && !frame.isEmpty())
         fs.writeFileSync(path.join(out, name + '.png'), frame.toPNG())
+        if (name === 'zoom-idle') {
+          const bounds = await js(
+            "(()=>{const b=document.querySelector('.timeline-toolbar .segmented').getBoundingClientRect(),right=document.querySelector('.timeline-options-btn').getBoundingClientRect().right;return {x:Math.floor(b.left)-3,y:Math.round(b.top-8),width:Math.ceil(right-b.left)+11,height:48}})()"
+          )
+          fs.writeFileSync(path.join(out, 'wheel-detail.png'), frame.crop(bounds).toPNG())
+        }
         const issues = await js(
           `[...document.querySelectorAll('.topbar,.sp-tools,.nav-tabs,.topbar-actions,.toolbar,.settings-content,.settings-footer,.project-rail,.project-content section:not([hidden]),.project-editor .panel-footer')].filter(el=>el.scrollWidth>el.clientWidth+1||el.getBoundingClientRect().right>innerWidth+1).map(el=>el.className)`
         )

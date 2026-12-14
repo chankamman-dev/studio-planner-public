@@ -55,6 +55,7 @@ export interface Person {
 }
 
 export interface Project {
+  markers?: TimelineMarker[]
   items?: FigureSku[]
   id: string
   name: string
@@ -94,6 +95,7 @@ export interface Allocation {
   personId: string
   date: string // YYYY-MM-DD
   minutes: number // integer > 0, multiple of 30
+  segmentId?: string // Set only on independent clips cut out of a stage
   note?: string // optional stage note on timeline bar, e.g. "模型R1反馈修改"
   tentative?: boolean // tentative / estimated placeholder (shown in grey dashed style)
 }
@@ -104,12 +106,28 @@ export interface AppSettings {
   defaultDailyCapacityMinutes: number
 }
 
+export const MARKER_COLORS = ['#f97316', '#ec456a', '#8b5cf6', '#3b82f6', '#0d9488', '#65a30d'] as const
+export interface TimelineMarker {
+  date: string
+  note: string
+  color: string
+  version: string
+}
+export interface MarkerCommand {
+  kind: 'marker'
+  projectId: string
+  date: string
+  expectedVersion: string | null
+  value: Pick<TimelineMarker, 'color' | 'note'> | null
+}
+
 export interface WorkspaceSnapshot {
   people: Person[]
   projects: Project[]
   allocations: Allocation[]
   settings: AppSettings
   meta: {
+    timelineTools?: boolean
     revision?: string
     activity?: Activity[]
     profile?: string
@@ -128,6 +146,7 @@ export interface DraftAllocation {
   date: string // YYYY-MM-DD
   minutes: number // integer >= 0, multiple of 30
   note?: string
+  segmentId?: string
   tentative?: boolean
 }
 
@@ -289,6 +308,7 @@ export interface Presence {
 }
 export type StudioEvent = {type:'changed'} | {type:'peers'; peers:Presence[]} | {type:'lost'}
 export type WorkCommand =
+  | MarkerCommand
   | { kind:'batch'; projects:SaveProjectPayload[] }
   | { kind:'undo'|'redo' }
   | { kind:'restore'; id:number; revision:string }

@@ -1,3 +1,7 @@
+import { TimelineZoom, type ZoomDisplay } from './TimelineZoom'
+import { dayScale } from '../utils/zoom'
+import { ProjectPins, MarkerListButton, useMarkers } from './TimelineMarkers'
+import { TimelineTools, type TimelineTool } from './TimelineTools'
 import { movement } from '../utils/motion'
 import type { ViewMemory } from '../utils/navigation'
 import { draftFor as projectToUndoPayload } from '../utils/projectActions'
@@ -26,9 +30,7 @@ import {
   Search,
   UserPlus,
   Users,
-  X,
-  ZoomIn,
-  ZoomOut
+  X
 } from 'lucide-react'
 import { TimelineSplitter } from './TimelineSplitter'
 import { pickStableColor } from '@shared/colors'
@@ -74,7 +76,7 @@ interface TimelineViewProps {
   allocations: Allocation[]
   settings: AppSettings
   today: string
-  jump?: { date: string }
+  jump?: { date: string; markerProject?: string }
   onJump: () => void
   onClearFilters: () => void
   filterPersonId: string
@@ -221,7 +223,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   React.useLayoutEffect(() => {
     memory.start = timelineStart
   }, [memory, timelineStart])
-  const [dayWidth, setDayWidth] = usePreference<number>('TimelineView.dayWidth', PRESET_WIDTHS.biweek)
+  const [storedWidth, setDayWidth, persistWidth] = usePreference<number>(
+    'TimelineView.dayWidth',
+    PRESET_WIDTHS.biweek
+  )
+  const dayWidth = dayScale(storedWidth)
   const [density, setDensity] = usePreference<RowDensity>('TimelineView.density', 'comfortable')
   const [dockOpen, setDockOpen] = useState<boolean>(() => {
     try {
@@ -277,24 +283,25 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   } | null>(null)
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const innerRef = useRef<HTMLDivElement | null>(null)
-  const sliderRef = useRef<HTMLInputElement | null>(null)
+  const dial = useRef<ZoomDisplay | null>(null)
+  const [rangeTarget, setRangeTarget] = useState<HTMLDivElement | null>(null)
+  const zoomAnchor = useRef<{ day: number; offset: number; left: number } | null>(null)
   const dayWidthRef = useRef<number>(dayWidth)
-  const zoomRafRef = useRef<number | null>(null)
-  const zoomSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const hudRef = useRef<HTMLDivElement | null>(null)
   const didInitialScrollRef = useRef(memory.scroll.has('.timeline-card|0'))
 
-  // Keep ref synchronized when React dayWidth settles
-  useEffect(() => {
-    dayWidthRef.current = dayWidth
-    if (innerRef.current) {
-      innerRef.current.style.setProperty('--dw', `${dayWidth}px`)
+  // The user can leave this view or reload while the drum is still slowing down.
+  React.useLayoutEffect(() => {
+    const flush = () => {
+      if (zoomAnchor.current) persistWidth(dayWidthRef.current)
     }
-    if (sliderRef.current) {
-      sliderRef.current.value = String(dayWidth)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      flush()
     }
-  }, [dayWidth])
+  }, [persistWidth])
 
   const toggleDock = () => {
     setDockOpen((prev) => {
@@ -322,6 +329,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   const laneBottomPad = 8
 
   const dates = useMemo(() => buildTimelineDates(timelineStart, TOTAL_TIMELINE_DAYS), [timelineStart])
+
+  const { enabled: toolsEnabled } = useMarkers()
+  const [activeTool, setTool] = useState<TimelineTool>('')
+  const tool = toolsEnabled && !readOnly ? activeTool : ''
+  useEffect(() => {
+    if (!toolsEnabled || readOnly) setTool('')
+  }, [toolsEnabled, readOnly])
 
   // Precompute workday flags + non-workday contiguous bands ONCE (drastically cuts DOM nodes!)
   const { workdayFlags, nonWorkdayBands, weekStartOffsets } = useMemo(() => {
@@ -354,6 +368,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     const measure = () => {
       const label = el.querySelector('.tl-corner')?.getBoundingClientRect().width ?? 172
       const next = visibleDays(el.scrollLeft, el.clientWidth - label, dayWidthRef.current, dates.length)
+      dial.current?.draw({ width: dayWidthRef.current, ...next })
+      if (zoomAnchor.current) return
       setSpan((prev) => (prev.first === next.first && prev.end === next.end ? prev : next))
     }
     const observer = new ResizeObserver(measure)
@@ -597,12 +613,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     [visiblePeople, projects, allocations, filterProjectId]
   )
 
-  const selection = useBarSelection(
-    useMemo(() => rowLayouts.flatMap((r) => r.bars), [rowLayouts]),
-    allocations,
-    people,
-    onBatch,
-    readOnly
+  const selectableBars = useMemo(() => rowLayouts.flatMap((r) => r.bars), [rowLayouts])
+  const selection = useBarSelection(selectableBars, allocations, people, onBatch, readOnly || !!tool, () =>
+    setTool('')
   )
   // Precompute active load cells per person AND team-wide daily load footer in O(people * dates) using O(1) lookup!
   const { personWindowStats, teamDailyLoads, activeTeamCapacityPerWorkday } = useMemo(() => {
@@ -705,7 +718,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   }, [visiblePeople, dates, workdayFlags, loadIndex, settings.showOverload])
 
   const scrollToDate = useCallback(
-    (targetDate: string, widthOverride?: number) => {
+    (targetDate: string, widthOverride?: number, markerProject?: string) => {
+      dial.current?.stop()
       const w = widthOverride ?? dayWidthRef.current
       let baseStart = timelineStart
       const offset = diffDays(baseStart, targetDate)
@@ -717,13 +731,30 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
         const scroller = scrollerRef.current
         if (!scroller) return
         const idx = diffDays(baseStart, targetDate)
+        let top = scroller.scrollTop
+        if (markerProject) {
+          const pins = Array.from(scroller.querySelectorAll<HTMLElement>('[data-project-marker]'))
+          const target = pins.find(
+            (pin) =>
+              pin.dataset.projectMarker === targetDate &&
+              pin.closest<HTMLElement>('[data-project]')?.dataset.project === markerProject
+          )
+          if (target) {
+            const y = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+            if (y < 76 || y > scroller.clientHeight - 110) top += y - scroller.clientHeight / 2
+            target.focus({ preventScroll: true })
+          } else {
+            notify('该项目在这一天已没有排期，标记仍保留在清单里')
+          }
+        }
         scroller.scrollTo({
+          top,
           left: Math.max(0, (idx - 2) * w),
           behavior: movement() === 'full' ? 'smooth' : 'instant'
         })
       })
     },
-    [timelineStart]
+    [timelineStart, notify]
   )
 
   useEffect(() => {
@@ -744,88 +775,79 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   useEffect(() => {
     if (!jump) return
     setJumpDate(jump.date)
-    scrollToDate(jump.date)
+    scrollToDate(jump.date, undefined, jump.markerProject)
     onJump()
   }, [jump])
 
-  /**
-   * Zero-React-rerender live zoom: mutates CSS variable `--dw` and scrollLeft inside rAF,
-   * then syncs React state ONCE after interaction settles (120ms) for text density thresholds.
-   */
-  const scheduleLiveZoom = useCallback(
-    (nextWidth: number, anchorClientX?: number, immediateCommit = false) => {
-      const clamped = Math.max(20, Math.min(130, Math.round(nextWidth)))
-      const prevW = dayWidthRef.current
-      if (clamped === prevW && !immediateCommit) return
-
+  // Repaint only the grid and the small drum during a gesture. Hold the original
+  // calendar coordinate across animation frames so subpixel scroll rounding cannot accumulate.
+  const applyZoom = useCallback(
+    (nextWidth: number, anchorClientX?: number, commit = false) => {
+      const width = dayScale(nextWidth)
+      const previous = dayWidthRef.current
       const scroller = scrollerRef.current
-      let nextScrollLeft: number | null = null
-      if (scroller) {
-        if (anchorClientX !== undefined) {
-          const rect = scroller.getBoundingClientRect()
-          const cursorOffset =
-            anchorClientX -
-            rect.left -
-            (scroller.querySelector('.tl-corner')?.getBoundingClientRect().width ?? 172)
-          const cursorDayFloat = (cursorOffset + scroller.scrollLeft) / prevW
-          nextScrollLeft = Math.max(0, Math.round(cursorDayFloat * clamped - cursorOffset))
-        } else {
-          const leftDayFloat = scroller.scrollLeft / prevW
-          nextScrollLeft = Math.max(0, Math.round(leftDayFloat * clamped))
+      if (!scroller) return
+      if (width !== previous) {
+        const label = scroller.querySelector('.tl-corner')?.getBoundingClientRect().width ?? 172
+        const available = Math.max(1, scroller.clientWidth - label)
+        const offset =
+          anchorClientX === undefined
+            ? 0
+            : Math.max(
+                0,
+                Math.min(
+                  available,
+                  anchorClientX - scroller.getBoundingClientRect().left - scroller.clientLeft - label
+                )
+              )
+        const last = zoomAnchor.current
+        const leftBefore = scroller.scrollLeft
+        if (!last || last.offset !== offset || Math.abs(last.left - leftBefore) > 1) {
+          zoomAnchor.current = { day: (offset + leftBefore) / previous, offset, left: leftBefore }
         }
+        const origin = zoomAnchor.current!
+        dayWidthRef.current = width
+        innerRef.current?.style.setProperty('--dw', width + 'px')
+        const left = Math.min(
+          Math.max(0, width * TOTAL_TIMELINE_DAYS - available),
+          Math.max(0, Math.round(origin.day * width - offset))
+        )
+        scroller.scrollLeft = left
+        origin.left = left
+        dial.current?.draw({ width, ...visibleDays(left, available, width, TOTAL_TIMELINE_DAYS) })
       }
-
-      dayWidthRef.current = clamped
-      if (sliderRef.current) sliderRef.current.value = String(clamped)
-
-      if (zoomRafRef.current !== null) cancelAnimationFrame(zoomRafRef.current)
-      zoomRafRef.current = requestAnimationFrame(() => {
-        zoomRafRef.current = null
-        if (innerRef.current) {
-          innerRef.current.style.setProperty('--dw', `${clamped}px`)
-        }
-        if (scroller && nextScrollLeft !== null) {
-          scroller.scrollLeft = nextScrollLeft
-        }
-      })
-
-      if (zoomSettleTimerRef.current) clearTimeout(zoomSettleTimerRef.current)
-      if (immediateCommit) {
-        setDayWidth(clamped)
-      } else {
-        zoomSettleTimerRef.current = setTimeout(() => {
-          zoomSettleTimerRef.current = null
-          setDayWidth(dayWidthRef.current)
-        }, 120)
+      if (commit && zoomAnchor.current) {
+        zoomAnchor.current = null
+        setDayWidth(width)
       }
     },
-    []
+    [setDayWidth]
   )
 
-  // Bound ONCE — never detaches/reattaches during zoom!
   useEffect(() => {
     const el = scrollerRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
-      const factor = e.deltaY < 0 ? 1.14 : 0.88
-      scheduleLiveZoom(dayWidthRef.current * factor, e.clientX, false)
+      if (document.documentElement.dataset.scheduling) return
+      dial.current?.wheel(e, e.clientX)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
-    return () => {
-      el.removeEventListener('wheel', onWheel)
-      if (zoomRafRef.current !== null) cancelAnimationFrame(zoomRafRef.current)
-      if (zoomSettleTimerRef.current) clearTimeout(zoomSettleTimerRef.current)
-    }
-  }, [scheduleLiveZoom])
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  const chooseScale = (width: number) => {
+    dial.current?.stop()
+    applyZoom(width, undefined, true)
+  }
 
   const handleFitViewport = () => {
     const el = scrollerRef.current
     if (!el) return
-    const avail = Math.max(420, el.clientWidth - 172)
-    const fitted = Math.max(22, Math.min(120, Math.floor(avail / 21)))
-    scheduleLiveZoom(fitted, undefined, true)
+    const avail = Math.max(1, el.clientWidth - (el.querySelector('.tl-corner')?.clientWidth ?? 172))
+    const fitted = dayScale(avail / 21)
+    chooseScale(fitted)
     scrollToDate(today, fitted)
   }
 
@@ -1004,6 +1026,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       project: bar.project,
       personId: bar.personId,
       segmentNote: bar.note,
+      segmentId: bar.segmentId,
       tentative: nextTentative,
       allAllocations: allocations
     })
@@ -1079,17 +1102,34 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   return (
     <>
       {!readOnly && selection.panel}
-      <div className="toolbar">
+      <div className="toolbar timeline-toolbar">
         <div className="toolbar-group">
           {!readOnly && selection.control}
+          {toolsEnabled &&
+            (readOnly ? (
+              <MarkerListButton />
+            ) : (
+              <TimelineTools
+                active={tool}
+                setActive={setTool}
+                selection={!!selection.panel}
+                bars={selectableBars}
+                scroller={scrollerRef}
+                allocations={allocations}
+                save={onDirectSaveProject}
+                notify={notify}
+              />
+            ))}
           <div className="bui-btn-group">
             <button
               type="button"
               className="bui-group-btn"
+              aria-label="更早"
+              title="更早两周"
               onClick={() => setTimelineStart((s) => addDays(s, -14))}
             >
               <ChevronLeft size={14} />
-              更早
+              <span>更早</span>
             </button>
             <button
               type="button"
@@ -1104,9 +1144,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             <button
               type="button"
               className="bui-group-btn"
+              aria-label="更晚"
+              title="更晚两周"
               onClick={() => setTimelineStart((s) => addDays(s, 14))}
             >
-              更晚
+              <span>更晚</span>
               <ChevronRight size={14} />
             </button>
           </div>
@@ -1149,38 +1191,31 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 key={key}
                 type="button"
                 className={`segmented-btn ${activePreset === key ? 'active' : ''}`}
-                onClick={() => scheduleLiveZoom(PRESET_WIDTHS[key], undefined, true)}
+                onClick={() => chooseScale(PRESET_WIDTHS[key])}
               >
                 {label}
               </button>
             ))}
           </div>
 
-          <button className="btn btn-sm timeline-options-btn" popoverTarget="timeline-options">
+          <TimelineZoom
+            display={dial}
+            rangeTarget={rangeTarget}
+            dates={dates}
+            current={dayWidthRef}
+            zoom={applyZoom}
+            fit={handleFitViewport}
+          />
+          <button
+            className="btn btn-sm timeline-options-btn"
+            aria-label="视图选项"
+            title="视图选项"
+            popoverTarget="timeline-options"
+          >
             <Rows3 size={14} />
-            视图选项
+            <span>视图选项</span>
           </button>
           <div popover="auto" id="timeline-options">
-            <strong>缩放 · Ctrl + 滚轮</strong>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <ZoomOut size={13} color="#64748b" />
-              <input
-                ref={sliderRef}
-                type="range"
-                aria-label="时间轴缩放"
-                className="zoom-slider"
-                min={20}
-                max={130}
-                defaultValue={dayWidth}
-                onInput={(e) =>
-                  scheduleLiveZoom(Number((e.target as HTMLInputElement).value), undefined, false)
-                }
-                onChange={(e) => scheduleLiveZoom(Number(e.target.value), undefined, false)}
-                title="拖动缩放时间轴密度（也可 Ctrl + 滚轮）"
-              />
-              <ZoomIn size={13} color="#64748b" />
-            </div>
-
             <button
               type="button"
               className="btn btn-sm btn-ghost"
@@ -1232,16 +1267,23 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           </select>
 
           {hasFilter && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={onClearFilters}>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost clear-track-filters"
+              aria-label="清除筛选"
+              title="清除筛选"
+              onClick={onClearFilters}
+            >
               <FilterX size={13} />
-              清除
+              <span>清除</span>
             </button>
           )}
         </div>
       </div>
 
       <div
-        className="timeline-workspace"
+        className={'timeline-workspace' + (tool ? ' is-editing-track' : '')}
+        data-tool={tool}
         data-read-only={readOnly}
         data-dragging={!!drag || !!poolDragProjectId}
       >
@@ -1400,7 +1442,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           onOpenProject(proj)
                         }
                       }}
-                      draggable={!readOnly}
+                      draggable={!readOnly && !tool}
                       onDragStart={(e) => {
                         setPoolDragProjectId(proj.id)
                         e.dataTransfer.setData('text/studio-project-id', proj.id)
@@ -1495,9 +1537,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
               <div className="tl-header">
                 <div className="tl-corner">
                   <div className="tl-corner-title">成员 · 可见时段</div>
-                  <div className="tl-corner-sub tabular" title="按屏幕内的日期统计成员全部项目的已排工作量">
-                    {spanLabel}
-                  </div>
+                  <div
+                    ref={setRangeTarget}
+                    className="tl-corner-sub tabular"
+                    title="按屏幕内的日期统计成员全部项目的已排工作量"
+                  />
                 </div>
                 <div className="tl-header-dates tl-var-track-width">
                   <div className="tl-months-row">
@@ -1776,7 +1820,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           const clampedStart = Math.max(0, startIdx)
                           const clampedEnd = Math.min(dates.length - 1, endIdx)
                           const spanDays = clampedEnd - clampedStart + 1
-                          const widthPx = Math.max(24, spanDays * dayWidth - 4)
+                          const widthPx = spanDays * dayWidth - 4
                           const cover = bar.project.images[0]
                           const totalProjSched = allocMinutesByProject.get(bar.project.id) ?? 0
                           const projGapMins = Math.max(0, bar.project.plannedMinutes - totalProjSched)
@@ -1805,6 +1849,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                               data-project={bar.project.id}
                               data-stage-person={person.id}
                               data-stage-note={bar.note}
+                              data-segment-id={bar.segmentId}
                               data-select-bar={bar.key}
                               className={`tl-bar tl-var-bar ${selection.keys.has(bar.key) ? 'sp-selected' : ''} ${density === 'comfortable' ? 'comfortable' : ''} ${bar.tentative ? 'tentative' : ''} ${isBeingDragged ? 'dragging' : ''} ${isOverdue ? 'overdue' : ''}`}
                               style={
@@ -1812,6 +1857,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                   '--i': clampedStart,
                                   '--span': spanDays,
                                   '--lane': bar.laneIndex,
+                                  paddingInline: widthPx < 24 ? 0 : undefined,
                                   '--bar-color': bar.project.color
                                 } as React.CSSProperties
                               }
@@ -1832,6 +1878,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                 }}
                               />
 
+                              {toolsEnabled && !!bar.project.markers?.length && (
+                                <ProjectPins
+                                  project={bar.project}
+                                  from={dates[clampedStart]}
+                                  to={dates[clampedEnd]}
+                                />
+                              )}
                               <span className="tl-bar-accent" aria-hidden="true" />
 
                               {cover && widthPx >= 64 && (

@@ -162,6 +162,44 @@ module.exports = async ({ js, run, shot, wait, click, win }) => {
   await shot('studio', 950)
   assert.equal(await js("document.querySelectorAll('.pool-card').length"), 147)
   assert(await js('!!document.querySelector(' + JSON.stringify(open) + ')'))
+  // Feed high-frequency touchpad events through the real roller in the large workspace.
+  const scrub = await js(
+    '(' +
+      async function () {
+        const drum = document.querySelector('.zoom-drum')
+        const track = document.querySelector('.timeline-inner')
+        const view = document.querySelector('#person-timeline')
+        const width = () => parseFloat(track.style.getPropertyValue('--dw'))
+        const start = width()
+        const left = view.scrollLeft
+        const frames = []
+        const next = () => new Promise(requestAnimationFrame)
+        for (const direction of [-1, 1]) {
+          for (let i = 0; i < 20; i++) {
+            for (let n = 0; n < 4; n++) {
+              drum.dispatchEvent(
+                new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: direction * 6 })
+              )
+            }
+            await next()
+            frames.push(width())
+          }
+          await new Promise((resolve) => setTimeout(resolve, 310))
+        }
+        return {
+          start,
+          peak: Math.max(...frames),
+          end: width(),
+          drift: Math.abs(view.scrollLeft - left),
+          frames: new Set(frames).size
+        }
+      }.toString() +
+      ')()'
+  )
+  assert(scrub.peak > scrub.start * 1.5 && scrub.frames >= 15, 'continuous wheel output')
+  assert.equal(scrub.end, scrub.start, 'reversing a full gesture restores the scale')
+  assert(scrub.drift <= 1, 'same left date after the round trip')
+  console.log('PASS 154 projects, 160 wheel events including touchpad bursts', scrub)
   await click(open + ' .tl-bar-actions .stage-more')
   await wait(100)
   assert(await js("!!document.querySelector('.project-context')"))
@@ -204,6 +242,68 @@ module.exports = async ({ js, run, shot, wait, click, win }) => {
     await run("document.querySelectorAll('.nav-tab')[" + (i + 1) + '].click()')
     await shot('studio-small-' + name, 450)
   }
+  // Both assignees see one project note. Cutting just one bar keeps the second
+  // assignment intact through an ordinary project editor save.
+  const rows = after.allocations.filter((a) => a.projectId === id)
+  const date = rows.find((r) =>
+    rows.some((other) => other.date === r.date && other.personId !== r.personId)
+  ).date
+  const mark = {
+    kind: 'marker',
+    projectId: id,
+    date,
+    expectedVersion: null,
+    value: { note: '核对隐藏款', color: '#8b5cf6' }
+  }
+  assert(await js('window.studioApi.work(' + JSON.stringify(mark) + ').then(r=>r.ok)'))
+  await win.loadFile(path.resolve('out/renderer/index.html'))
+  await wait(840)
+  await click('.nav-tab')
+  await wait(240)
+  const count = (selector) => js('document.querySelectorAll(' + JSON.stringify(selector) + ').length')
+  const pin = open + ' [data-project-marker]'
+  assert.equal(await count(pin), 2)
+  assert.equal(await count('.tl-bar [data-project-marker]'), 2)
+  assert.equal(await js("document.querySelector('.marker-list-button small')?.textContent"), '1')
+  await click('.marker-list-button')
+  await click('.marker-list [data-locate]')
+  await wait(500)
+  assert(await js("document.activeElement.matches('.project-date-pin')"))
+  assert(
+    await js(
+      "document.activeElement.getBoundingClientRect().bottom < document.querySelector('.tl-team-footer-track').getBoundingClientRect().top"
+    )
+  )
+  await click(open + ' .stage-more')
+  await click('.project-context [data-action=cut]')
+  await click('.modal .btn-primary')
+  await wait(420)
+  assert.equal(await count(open), 3)
+  assert.equal(await count(pin), 2)
+  const cut = await snapshot()
+  const segmentData = (s) =>
+    s.allocations
+      .filter((a) => a.projectId === id)
+      .map((a) => [a.personId, a.date, a.minutes, a.segmentId])
+      .sort()
+  assert.deepEqual(allocations(cut), allocations(seeded))
+  assert.equal(new Set(cut.allocations.map((a) => a.segmentId).filter(Boolean)).size, 1)
+  await click(open + ' .stage-more')
+  await click('.project-context [role=menuitem]')
+  await wait(340)
+  await click('.summary-team')
+  await wait(200)
+  assert.equal(await count('.stage-card'), 3)
+  await run(
+    "document.querySelector('.project-editor').dispatchEvent(new KeyboardEvent('keydown',{ctrlKey:true,key:'s',bubbles:true,cancelable:true}))"
+  )
+  await wait(520)
+  assert.equal(await count('.project-editor'), 0)
+  const saved = await snapshot()
+  assert.deepEqual(segmentData(saved), segmentData(cut))
+  assert.equal(saved.projects.find((p) => p.id === id).markers[0].note, mark.value.note)
+  assert.equal(await count(pin), 2)
+  console.log('PASS: two assignments share one marker, one split, three clips through Ctrl+S')
   console.log(
     'PASS: 154 projects, 147 backlog, 5 members, 74 person-days, two assignments, cover, Ctrl+S, all allocations preserved, code search, compact views'
   )

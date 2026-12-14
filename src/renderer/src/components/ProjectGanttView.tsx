@@ -1,3 +1,5 @@
+import { ProjectPins, useMarkers } from './TimelineMarkers'
+import { stageKey } from '@shared/segments'
 import type { ViewMemory } from '../utils/navigation'
 import { Pai } from './Pai'
 import { usePreference } from '../utils/preferences'
@@ -6,8 +8,8 @@ import { ChevronLeft, ChevronRight, Flag } from 'lucide-react'
 import {
   addDays,
   formatShortMonthDay,
-  getIsoWeekday,
   getWeekStartMonday,
+  getIsoWeekday,
   getWeekdayLabel,
   isWorkday
 } from '@shared/dateUtils'
@@ -48,6 +50,7 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
   const [onlyScheduled, setOnlyScheduled] = usePreference<boolean>('ProjectGanttView.onlyScheduled', true)
   const [statusFilter, setStatusFilter] = usePreference<string>('ProjectGanttView.statusFilter', '')
   const [keyword, setKeyword] = usePreference<string>('ProjectGanttView.keyword', '')
+  const { enabled: toolsEnabled } = useMarkers()
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const ganttZoomSlider = useSlidingIndicator(dayWidth)
 
@@ -105,14 +108,25 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
       .map((proj) => {
         const list = allocsByProject.get(proj.id) ?? []
         const scheduledMins = list.reduce((s, a) => s + a.minutes, 0)
-        const byPerson = new Map<
+        const byStage = new Map<
           string,
-          { start: string; end: string; mins: number; tentativeCount: number; totalCount: number }
+          {
+            personId: string
+            note: string
+            start: string
+            end: string
+            mins: number
+            tentativeCount: number
+            totalCount: number
+          }
         >()
         for (const a of list) {
-          const cur = byPerson.get(a.personId)
+          const key = stageKey(a)
+          const cur = byStage.get(key)
           if (!cur) {
-            byPerson.set(a.personId, {
+            byStage.set(key, {
+              personId: a.personId,
+              note: a.note || '',
               start: a.date,
               end: a.date,
               mins: a.minutes,
@@ -127,9 +141,9 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
             if (a.tentative) cur.tentativeCount += 1
           }
         }
-        const memberSpans = Array.from(byPerson.entries()).map(([pid, info]) => ({
-          personId: pid,
-          name: peopleById.get(pid)?.name ?? '未知',
+        const memberSpans = Array.from(byStage.entries()).map(([key, info]) => ({
+          key,
+          name: (peopleById.get(info.personId)?.name ?? '未知') + (info.note ? ' · ' + info.note : ''),
           start: info.start,
           end: info.end,
           mins: info.mins,
@@ -419,7 +433,12 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="tl-track" style={{ ...trackGridStyle, minHeight: rowH }}>
+                  <div
+                    className="tl-track"
+                    data-start={dates[0]}
+                    data-days={dates.length}
+                    style={{ ...trackGridStyle, minHeight: rowH }}
+                  >
                     {nonWorkdayBands.map((b) => (
                       <div
                         key={b.startIdx}
@@ -440,7 +459,7 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                         const cs = Math.max(0, spanStartIdx)
                         const ce = Math.min(dates.length - 1, spanEndIdx)
                         const left = cs * dayWidth + 2
-                        const width = Math.max(24, (ce - cs + 1) * dayWidth - 4)
+                        const width = (ce - cs + 1) * dayWidth - 4
                         return (
                           <div
                             title={spanStart + ' – ' + spanEnd + ' · ' + daysLabel(scheduledMins)}
@@ -450,10 +469,19 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                                 left,
                                 width,
                                 top: 8,
+                                paddingInline: width < 24 ? 0 : undefined,
                                 '--bar-color': proj.color
                               } as React.CSSProperties
                             }
                           >
+                            {toolsEnabled && !!proj.markers?.length && (
+                              <ProjectPins
+                                project={proj}
+                                from={dates[cs]}
+                                to={dates[ce]}
+                                dayWidth={dayWidth}
+                              />
+                            )}
                             {width >= 118 && <span className="pg-bar-dot" aria-hidden="true" />}
                             {width >= 46 && (
                               <span className="tabular">
@@ -476,13 +504,13 @@ export const ProjectGanttView: React.FC<ProjectGanttViewProps> = ({
                       const ce = Math.min(dates.length - 1, eIdx)
                       return (
                         <div
-                          key={ms.personId}
+                          key={ms.key}
                           title={ms.name + ' · ' + daysLabel(ms.mins)}
                           className={`pg-sub-bar tabular ${ms.tentative ? 'tentative' : ''}`}
                           style={
                             {
                               left: cs * dayWidth + 2,
-                              width: Math.max(20, (ce - cs + 1) * dayWidth - 4),
+                              width: (ce - cs + 1) * dayWidth - 4,
                               top: 34 + idx * 20,
                               '--bar-color': proj.color
                             } as React.CSSProperties

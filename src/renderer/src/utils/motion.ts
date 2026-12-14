@@ -1,3 +1,4 @@
+import { wheelSoundOptions, type WheelSound } from './wheelSound'
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 
 export const themeOptions = { light: '浅色', dark: '深色', system: '跟随系统' }
@@ -8,8 +9,15 @@ type Appearance = {
   motion: keyof typeof motionOptions
   accent: keyof typeof accentOptions
   hover: boolean
+  wheelSound: WheelSound
 }
-const defaults: Appearance = { theme: 'light', motion: 'full', accent: 'iris', hover: true }
+const defaults: Appearance = {
+  theme: 'light',
+  motion: 'full',
+  accent: 'iris',
+  hover: true,
+  wheelSound: 'soft'
+}
 const key = 'studio.device.appearance.v1'
 const listeners = new Set<() => void>()
 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -21,6 +29,9 @@ function load(): Appearance {
       theme: Object.hasOwn(themeOptions, parsed.theme) ? parsed.theme : defaults.theme,
       motion: Object.hasOwn(motionOptions, parsed.motion) ? parsed.motion : defaults.motion,
       accent: Object.hasOwn(accentOptions, parsed.accent) ? parsed.accent : defaults.accent,
+      wheelSound: Object.hasOwn(wheelSoundOptions, parsed.wheelSound)
+        ? parsed.wheelSound
+        : defaults.wheelSound,
       hover: typeof parsed.hover === 'boolean' ? parsed.hover : defaults.hover
     }
   } catch {

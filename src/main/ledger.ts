@@ -1,18 +1,34 @@
 import type { StudioDatabase } from './database'
+import { MARKER_COLORS, type MarkerCommand, type TimelineMarker } from '../shared/types'
 import type { Activity, Project, SaveProjectPayload, WorkCommand, WorkResult } from '../shared/types'
 import { randomUUID } from 'node:crypto'
 import { join, dirname } from 'node:path'
 import { mkdir, readdir, copyFile, rename } from 'node:fs/promises'
-import { getTodayShanghai } from '../shared/dateUtils'
+import { getTodayShanghai, isValidDateStr } from '../shared/dateUtils'
 
 type Author = { id: string; name: string }
 export const admin = { id: 'host', name: '主机管理员' }
 type Entry = { id: number; summary: string; prior: string; next: string; ids: string }
-type RecordSet = Array<SaveProjectPayload & { id: string; createdAt: string }>
+type RecordSet = Array<SaveProjectPayload & { id: string; createdAt: string; markers?: TimelineMarker[] }>
 const instances = new WeakMap<StudioDatabase, Ledger>()
 export function ledger(db: StudioDatabase) {
   if (!instances.has(db)) instances.set(db, new Ledger(db))
   return instances.get(db)!
+}
+
+// Identify single-date edits from the journal itself, including entries made before
+// a restart. Only these may be undone across unrelated edits on the same project.
+function markerDelta(from: RecordSet, to: RecordSet) {
+  if (from.length !== 1 || to.length !== 1) return
+  const { markers: left = [], ...before } = from[0]
+  const { markers: right = [], ...after } = to[0]
+  if ((!left.length && !right.length) || JSON.stringify(before) !== JSON.stringify(after)) return
+  const a = new Map(left.map((m) => [m.date, m]))
+  const b = new Map(right.map((m) => [m.date, m]))
+  const dates = [...new Set([...a.keys(), ...b.keys()])].filter(
+    (d) => a.get(d)?.version !== b.get(d)?.version
+  )
+  if (dates.length === 1) return { date: dates[0], expected: a.get(dates[0]), replacement: b.get(dates[0]) }
 }
 
 function describe(before: RecordSet, after: RecordSet) {
@@ -32,7 +48,32 @@ function describe(before: RecordSet, after: RecordSet) {
   if (a.status !== b.status) changes.push('进度 ' + (a.status || '未设') + ' → ' + (b.status || '未设'))
   if (a.deadlineDate !== b.deadlineDate) changes.push('截止日 ' + (b.deadlineDate || '已清除'))
   if (a.ownerId !== b.ownerId) changes.push('负责人')
-  if (JSON.stringify(a.allocations) !== JSON.stringify(b.allocations)) changes.push('排期变更')
+  if (JSON.stringify(a.allocations) !== JSON.stringify(b.allocations)) {
+    const segments = (p: RecordSet[number]) =>
+      new Set(p.allocations.map((a) => a.segmentId).filter(Boolean)).size
+    const sameDates =
+      a.allocations.length === b.allocations.length &&
+      a.allocations.every((a, i) => {
+        const next = b.allocations[i]
+        return a.date === next.date && a.personId === next.personId && a.minutes === next.minutes
+      })
+    changes.push(
+      sameDates && segments(b) > segments(a)
+        ? '切开排期'
+        : sameDates && segments(b) < segments(a)
+          ? '合并排期'
+          : '排期变更'
+    )
+  }
+  if (JSON.stringify(a.markers) !== JSON.stringify(b.markers)) {
+    const changed = b.markers?.find((m) => !a.markers?.some((n) => n.version === m.version))
+    const removed = a.markers?.find((m) => !b.markers?.some((n) => n.date === m.date))
+    changes.push(
+      (removed ? '删除' : a.markers?.some((m) => m.date === changed?.date) ? '修改' : '添加') +
+        '日期标记 ' +
+        (changed?.date ?? removed?.date ?? '')
+    )
+  }
   if (JSON.stringify(a.items) !== JSON.stringify(b.items)) {
     const prior = (a.items ?? []).flatMap((s) => s.rounds)
     const rounds = (b.items ?? []).flatMap((s) => s.rounds)
@@ -103,12 +144,13 @@ export class Ledger {
           ...rest,
           allocations: allocations
             .filter((a) => a.projectId === p.id)
-            .map(({ personId, date, minutes, note, tentative }) => ({
+            .map(({ personId, date, minutes, note, tentative, segmentId }) => ({
               personId,
               date,
               minutes,
               note,
-              tentative
+              tentative,
+              segmentId
             }))
             .sort((a, b) => (a.date + a.personId).localeCompare(b.date + b.personId))
         }
@@ -142,7 +184,49 @@ export class Ledger {
       this.commit(actor, [id], before)
     })
   }
+  private writeMarker(project: RecordSet[number], date: string, replacement?: TimelineMarker) {
+    const next = (project.markers ?? []).filter((m) => m.date !== date)
+    if (replacement) next.push(replacement)
+    next.sort((a, b) => a.date.localeCompare(b.date))
+    const current = this.db.sql('SELECT updated_at FROM projects WHERE id=?').get(project.id)!
+    const now = new Date(Math.max(Date.now(), Date.parse(String(current.updated_at)) + 1 || 0)).toISOString()
+    this.db
+      .sql('UPDATE projects SET markers_json=?, updated_at=? WHERE id=?')
+      .run(JSON.stringify(next), now, project.id)
+  }
+  // Annotations belong to a project and calendar date, independently of assignee
+  // and clip. Never replace allocation rows just to write a note.
+  private mark(cmd: MarkerCommand, actor: Author): WorkResult {
+    const { projectId, date, value, expectedVersion } = cmd
+    if (typeof projectId !== 'string' || !projectId || !isValidDateStr(date))
+      throw Error('标记项目或日期无效')
+    if (
+      value !== null &&
+      (!value ||
+        typeof value.note !== 'string' ||
+        value.note.length > 200 ||
+        !MARKER_COLORS.some((c) => c === value.color))
+    )
+      throw Error('请选择标记颜色，备注最多 200 字')
+    return this.db.atomic(() => {
+      const before = this.capture([projectId])
+      const project = before[0]
+      if (!project) throw Error('项目已删除，请重新选择')
+      const markers = project.markers ?? []
+      const previous = markers.find((m) => m.date === date)
+      if ((previous?.version ?? null) !== expectedVersion || (!previous && !value))
+        throw Error('项目的这条日期标记已变化，请重新查看后再修改')
+      this.writeMarker(
+        project,
+        date,
+        value ? { date, color: value.color, note: value.note.trim(), version: randomUUID() } : undefined
+      )
+      this.commit(actor, [projectId], before)
+      return {}
+    })
+  }
   run(cmd: WorkCommand, actor = admin): WorkResult {
+    if (cmd.kind === 'marker') return this.mark(cmd, actor)
     if (cmd.kind === 'history') return { history: this.list(cmd.before) }
     if (cmd.kind !== 'undo' && cmd.kind !== 'redo' && cmd.kind !== 'restore') throw Error('无效操作')
     return this.db.atomic(() => {
@@ -164,16 +248,30 @@ export class Ledger {
       if (!row || row.ids === '[]') throw Error(redo ? '没有可重做的操作' : '没有可撤销的项目操作')
       const ids: string[] = JSON.parse(row.ids)
       const now = this.capture(ids)
-      if (!restore && JSON.stringify(now) !== (redo ? row.prior : row.next))
-        throw Error('项目已被修改，不能覆盖后续编辑。请查看历史记录。')
+      const expected = redo ? row.prior : row.next
       const target: RecordSet = JSON.parse(redo ? row.next : row.prior)
-      for (const p of now) if (!target.some((t) => t.id === p.id)) this.db.deleteProject(p.id)
-      for (const p of target) {
-        const exists = now.some((n) => n.id === p.id)
-        this.db.saveProject({ ...p, id: exists ? p.id : undefined }, p)
+      const delta = markerDelta(JSON.parse(expected), target)
+      const conflict = () => {
+        throw Error('项目已被修改，不能覆盖后续编辑。请查看历史记录。')
       }
-      if (!restore)
-        this.db.sql('UPDATE work_log SET state=? WHERE id=?').run(redo ? 'undo' : 'redo', row.id)
+      if (delta && (!restore || JSON.stringify(now) === expected)) {
+        const current = now[0]
+        if (
+          !current ||
+          current.createdAt !== target[0].createdAt ||
+          current.markers?.find((m) => m.date === delta.date)?.version !== delta.expected?.version
+        )
+          conflict()
+        this.writeMarker(current, delta.date, delta.replacement)
+      } else {
+        if (!restore && JSON.stringify(now) !== expected) conflict()
+        for (const p of now) if (!target.some((t) => t.id === p.id)) this.db.deleteProject(p.id)
+        for (const p of target) {
+          const exists = now.some((n) => n.id === p.id)
+          this.db.saveProject({ ...p, id: exists ? p.id : undefined }, p)
+        }
+      }
+      if (!restore) this.db.sql('UPDATE work_log SET state=? WHERE id=?').run(redo ? 'undo' : 'redo', row.id)
       else this.db.sql("UPDATE work_log SET state='log' WHERE uid=? AND state='redo'").run(actor.id)
       this.append(
         actor,

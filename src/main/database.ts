@@ -60,6 +60,7 @@ interface ProjectRow {
   project_manager: string
   licensor: string
   model_group: string
+  markers_json: string
   items_json: string
   images_json: string
   created_at: string
@@ -74,6 +75,7 @@ interface AllocationRow {
   minutes: number
   note: string
   tentative: number
+  segment_id: string
 }
 
 interface SettingRow {
@@ -100,6 +102,7 @@ const EXTRA_PROJECT_COLUMNS: Array<[string, string]> = [
   ['project_manager', "TEXT NOT NULL DEFAULT ''"],
   ['licensor', "TEXT NOT NULL DEFAULT ''"],
   ['model_group', "TEXT NOT NULL DEFAULT ''"],
+  ['markers_json', "TEXT NOT NULL DEFAULT '[]'"],
   ['items_json', "TEXT NOT NULL DEFAULT '[]'"],
   ['images_json', "TEXT NOT NULL DEFAULT '[]'"]
 ]
@@ -272,6 +275,7 @@ export class StudioDatabase {
         minutes INTEGER NOT NULL CHECK (minutes > 0 AND minutes % 30 = 0),
         note TEXT NOT NULL DEFAULT '',
         tentative INTEGER NOT NULL DEFAULT 0,
+        segment_id TEXT NOT NULL DEFAULT '',
         UNIQUE(project_id, person_id, date)
       );
 
@@ -340,6 +344,10 @@ export class StudioDatabase {
     }
     if (!allocCols.has('tentative')) {
       this.db.exec('ALTER TABLE allocations ADD COLUMN tentative INTEGER NOT NULL DEFAULT 0')
+    }
+
+    if (!allocCols.has('segment_id')) {
+      this.db.exec("ALTER TABLE allocations ADD COLUMN segment_id TEXT NOT NULL DEFAULT ''")
     }
 
     // Backfill structured metadata from pipe-delimited notes if present (for previously imported rows)
@@ -544,7 +552,7 @@ export class StudioDatabase {
         `SELECT id, name, owner_id, planned_minutes, start_date, end_date, color, notes,
                 code, status, grade, ip, sku, sku_count, hours_per_sku, deadline_date, milestones_json,
                 project_type, priority, launch_month,
-                red_wax_date, cargo_date, illustrator, project_manager, licensor, model_group, images_json, items_json,
+                red_wax_date, cargo_date, illustrator, project_manager, licensor, model_group, images_json, items_json, markers_json,
                 created_at, updated_at
          FROM projects
          ORDER BY CASE WHEN start_date = '' THEN 1 ELSE 0 END ASC, start_date ASC, created_at ASC`
@@ -577,6 +585,7 @@ export class StudioDatabase {
       projectManager: r.project_manager ?? '',
       licensor: r.licensor ?? '',
       modelGroup: r.model_group ?? '',
+      ...(r.markers_json !== '[]' ? { markers: JSON.parse(r.markers_json) } : {}),
       items: JSON.parse(r.items_json),
       images: parseImagesJson(r.images_json),
       createdAt: r.created_at,
@@ -587,7 +596,7 @@ export class StudioDatabase {
   public listAllocations(): Allocation[] {
     const rows = this.db
       .prepare(
-        'SELECT id, project_id, person_id, date, minutes, note, tentative FROM allocations ORDER BY date ASC, project_id ASC'
+        'SELECT id, project_id, person_id, date, minutes, note, tentative, segment_id FROM allocations ORDER BY date ASC, project_id ASC'
       )
       .all() as unknown as AllocationRow[]
     return rows.map((r) => ({
@@ -597,7 +606,8 @@ export class StudioDatabase {
       date: r.date,
       minutes: r.minutes,
       note: r.note ?? '',
-      tentative: Boolean(r.tentative)
+      tentative: Boolean(r.tentative),
+      ...(r.segment_id ? { segmentId: r.segment_id } : {})
     }))
   }
 
@@ -608,6 +618,7 @@ export class StudioDatabase {
       allocations: this.listAllocations(),
       settings: this.getSettings(),
       meta: {
+        timelineTools: true,
         revision: this.revision,
         dbPath: this.dbPath,
         attachmentsDir: this.attachmentsDir,
@@ -710,7 +721,10 @@ export class StudioDatabase {
     })
   }
 
-  public saveProject(payload: SaveProjectPayload, revive?: Pick<Project,"id"|"createdAt">): Project {
+  public saveProject(
+    payload: SaveProjectPayload,
+    revive?: Pick<Project, 'id' | 'createdAt' | 'markers'>
+  ): Project {
     return this.withTransaction(() => {
       const people = this.listPeople()
       const projects = this.listProjects()
@@ -878,11 +892,19 @@ export class StudioDatabase {
 
       this.db.prepare('UPDATE projects SET items_json = ? WHERE id = ?').run(JSON.stringify(items), projectId)
 
+      // Normal project forms do not own timeline annotations. Only history restoration
+      // may replace them here, including restoring a version before the first marker.
+      const markers = revive ? revive.markers : existing?.markers
+      if (revive)
+        this.db
+          .prepare('UPDATE projects SET markers_json = ? WHERE id = ?')
+          .run(JSON.stringify(markers ?? []), projectId)
+
       // Atomically replace all allocations for this project (supporting multi-person participation)
       this.db.prepare('DELETE FROM allocations WHERE project_id = ?').run(projectId)
 
       const insertAlloc = this.db.prepare(
-        'INSERT INTO allocations (id, project_id, person_id, date, minutes, note, tentative) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO allocations (id, project_id, person_id, date, minutes, note, tentative, segment_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
       )
       for (const item of cleanAllocations) {
         insertAlloc.run(
@@ -892,7 +914,8 @@ export class StudioDatabase {
           item.date,
           item.minutes,
           (item.note ?? '').trim().slice(0, 60),
-          item.tentative ? 1 : 0
+          item.tentative ? 1 : 0,
+          item.segmentId || ''
         )
       }
 
@@ -925,6 +948,7 @@ export class StudioDatabase {
         modelGroup,
         images,
         items,
+        ...(markers?.length ? { markers } : {}),
         createdAt,
         updatedAt: now
       }

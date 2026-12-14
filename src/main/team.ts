@@ -266,6 +266,13 @@ export class TeamHost {
         const raw = path === '/save' ? [body] : body.projects
         if (!Array.isArray(raw) || raw.length > 500) throw Error('批量操作格式无效')
         const payloads = raw.map((item) => projectInput(item, this.files))
+        // An older client groups clips by note alone. Never silently join a split project on save.
+        if (
+          body.segmentSupport !== true &&
+          this.db.listAllocations().some((a) => a.segmentId && payloads.some((p) => p.id === a.projectId))
+        ) {
+          throw Error('项目含有已切开的排期，请更新 Studio Planner 后再编辑')
+        }
         for (const payload of payloads)
           for (const image of payload.images ?? []) {
             if (!(this.staged.get(image.filename) === member.id || this.linked(image.filename))) {
@@ -375,7 +382,10 @@ export class TeamClient {
         }
       )
       req.on('error', () => reject(new Error('无法连接或验证主机，请检查网络和共享状态')))
-      req.end(JSON.stringify(data))
+      const write = path === '/save' || path === '/work'
+      req.end(
+        JSON.stringify(write && data && typeof data === 'object' ? { ...data, segmentSupport: true } : data)
+      )
     })
   }
 

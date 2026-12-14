@@ -20,6 +20,7 @@ const headers = [
   '版本'
 ]
 const days = ['项目ID', '项目名称', '成员', '日期', '工时', '阶段', '预估']
+const clipColumn = '排期段ID'
 export async function workbook(data: WorkspaceSnapshot) {
   const book = new ExcelJS.Workbook()
   function sheet(title: string, cols: string[]) {
@@ -36,7 +37,8 @@ export async function workbook(data: WorkspaceSnapshot) {
     return tab
   }
   const projects = sheet('项目', headers),
-    schedule = sheet('排期', days)
+    schedule = sheet('排期', [...days, clipColumn])
+  schedule.getColumn(days.length + 1).hidden = true
   const items = sheet('款式', [
     '项目',
     '款式名称',
@@ -113,7 +115,8 @@ export async function workbook(data: WorkspaceSnapshot) {
       a.date,
       a.minutes / 60,
       a.note,
-      a.tentative ? '是' : '否'
+      a.tentative ? '是' : '否',
+      a.segmentId || ''
     ])
   return new Uint8Array(await book.xlsx.writeBuffer())
 }
@@ -190,7 +193,15 @@ export async function parseWorkbook(bytes: ArrayBuffer, data: WorkspaceSnapshot)
       }
     }
   )
-  for (const [id, name, member, date, hours, note, tentative] of read('排期', days)) {
+  const clips = book.getWorksheet('排期')?.getCell(1, days.length + 1).text === clipColumn
+  if (!clips && data.allocations.some((a) => a.segmentId && drafts.some((p) => p.id === a.projectId)))
+    throw Error('排期已切分，请使用新导出的工作簿并保留隐藏的排期段ID列')
+  for (const [id, name, member, date, hours, note, tentative, segmentId] of read(
+    '排期',
+    clips ? [...days, clipColumn] : days
+  )) {
+    if (segmentId && !/^[a-zA-Z0-9_-]{1,64}$/.test(segmentId))
+      throw Error('排期段编号无效，请检查隐藏的排期段ID列')
     const match = drafts.filter((p) => (id ? p.id === id : !p.id && p.name === name))
     if (match.length !== 1) throw Error('排期无法匹配唯一项目「' + name + '」')
     if (!isValidDateStr(date) || !['是', '否', ''].includes(tentative) || !minutes(hours))
@@ -200,7 +211,8 @@ export async function parseWorkbook(bytes: ArrayBuffer, data: WorkspaceSnapshot)
       date,
       minutes: minutes(hours),
       note,
-      tentative: tentative === '是'
+      tentative: tentative === '是',
+      segmentId: segmentId || undefined
     })
   }
   if (!drafts.length || drafts.length > 500) throw Error('请选择 1 至 500 个项目')

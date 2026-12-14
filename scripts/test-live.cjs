@@ -60,6 +60,27 @@ app.on('browser-window-created',(_,win)=>{
         await until("window.studioApi.getSnapshot().then(r=>r.data?.people.some(p=>p.name==='热更新测试'))")
         await until("window.studioApi.getSnapshot().then(r=>r.data?.projects.filter(p=>p.name==='热更新中的草稿').length===1)")
         console.log('PASS: Electron restarted with updated main; saved data preserved, discarded changes absent')
+        const created=await evaluate("window.studioApi.getSnapshot().then(({data})=>window.studioApi.work({kind:'marker',projectId:data.projects[0].id,date:data.meta.today,expectedVersion:null,value:{note:'',color:'#f97316'}})).then(r=>r.ok)")
+        if(!created)throw Error('Cannot seed a project marker')
+        writeFileSync(marker,'saved-project')
+        wc.reload()
+      }else if(step==='saved-project'){
+        await until("!!document.querySelector('.marker-list-button small')")
+        await evaluate("document.querySelector('.marker-list-button').click()")
+        await until("!!document.querySelector('.marker-list .btn-icon')")
+        await evaluate("document.querySelector('.marker-list .btn-icon').click()")
+        await until("!!document.querySelector('.marker-field textarea')")
+        await evaluate("{const el=document.querySelector('.marker-field textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'保留我的标记草稿');el.dispatchEvent(new Event('input',{bubbles:true}))};true")
+        await until("!!document.querySelector('[data-save-marker]:enabled')")
+        writeFileSync(marker,'holding-note')
+        appendFileSync('src/preload/index.ts','\\ncontextBridge.exposeInMainWorld("noteTest",true)\\n')
+        await until("document.querySelector('.marker-panel .unsaved-flag')?.textContent.includes('待更新')")
+        if(!await evaluate("document.querySelector('.marker-field textarea')?.value==='保留我的标记草稿'"))throw Error('Lost marker draft')
+        writeFileSync(marker,'saved-note')
+        await evaluate("document.querySelector('[data-save-marker]').click()")
+      }else if(step==='saved-note'){
+        await until("window.noteTest && window.studioApi.getSnapshot().then(r=>r.data?.projects[0].markers[0].note==='保留我的标记草稿')")
+        console.log('PASS: reload deferred until project date note saved')
         writeFileSync(marker,'done')
         app.quit()
       }else if(step==='ui'){
@@ -114,7 +135,7 @@ app.on('browser-window-created',(_,win)=>{
   const result = spawnSync(
     process.execPath,
     [
-      path.join(repo, 'node_modules/electron-vite/dist/cli.js'),
+      path.join(path.dirname(require.resolve('electron-vite')), 'cli.js'),
       'dev',
       '--watch',
       '--outDir',

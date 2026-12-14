@@ -21,7 +21,14 @@ export function projectInput(
     if (!isPlainObject(item)) {
       throw new Error('每日分配参数格式无效')
     }
+    if (
+      item.segmentId !== undefined &&
+      (typeof item.segmentId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(item.segmentId))
+    ) {
+      throw new Error('排期段编号无效，请重新打开项目')
+    }
     return {
+      segmentId: item.segmentId,
       personId: typeof item.personId === 'string' && item.personId ? item.personId : undefined,
       date: typeof item.date === 'string' ? item.date : '',
       minutes: Number(item.minutes),

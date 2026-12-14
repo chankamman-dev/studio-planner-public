@@ -1,3 +1,4 @@
+import { sameStage } from '@shared/segments'
 import { addDays, formatShortMonthDay } from '@shared/dateUtils'
 import { validateProjectDraft } from '@shared/scheduler'
 import {
@@ -75,6 +76,7 @@ export function planDrop(target: Target, ctx: Context): DropPlan {
               ...common,
               sourcePersonId: target.bar.personId,
               sourceNote: target.bar.note,
+              segmentId: target.bar.segmentId,
               targetPersonId: person.id,
               deltaDays: target.delta
             })
@@ -82,6 +84,7 @@ export function planDrop(target: Target, ctx: Context): DropPlan {
               ...common,
               person,
               segmentNote: target.bar.note,
+              segmentId: target.bar.segmentId,
               newSegStart: start,
               newSegEnd: end
             })
@@ -90,7 +93,7 @@ export function planDrop(target: Target, ctx: Context): DropPlan {
       target.mode === 'pool'
         ? own
         : target.bar.personId === personId
-          ? own.filter((a) => (a.note || '').trim() === target.bar.note)
+          ? own.filter((a) => sameStage(a, target.bar))
           : own.filter((a) => !currentMinutes.has(a.date))
     const dates = new Set(stage.map((a) => a.date))
     const ordered = [...dates].sort()

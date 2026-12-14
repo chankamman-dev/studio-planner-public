@@ -21,7 +21,7 @@ async function launch() {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   if (!codes.every((code) => code === 0)) throw Error('Electron smoke test failed: ' + codes)
   console.log(
-    'PASS: two Electron windows, live cursor, edit notice, SKU, conflict, backup, cache, reconnect, revocation, multi-select, undo/redo, history, XLSX/PNG/PDF'
+    'PASS: two Electron windows, project pins, clips, live cursor, edit notice, SKU, conflict, backup, cache, reconnect, revocation, multi-select, undo/redo, history, XLSX/PNG/PDF'
   )
 }
 
@@ -164,6 +164,36 @@ async function run(win) {
     })
     signal('edited')
     await read('checked')
+    const marked = await api('getSnapshot')
+    assert.equal(marked.projects[0].markers[0].note, '成员标记')
+    assert.equal(marked.projects[0].markers[0].date, '2026-12-10')
+    await until(
+      () => js("document.querySelector('.marker-list-button small')?.innerText === '1'"),
+      'guest pin appears on host'
+    )
+    await api('work', {
+      kind: 'marker',
+      projectId: p.id,
+      date: '2026-12-10',
+      expectedVersion: marked.projects[0].markers[0].version,
+      value: { note: '主机已核对', color: '#0d9488' }
+    })
+    signal('reviewed')
+    const otherId = await read('split')
+    const checked = await api('getSnapshot')
+    assert.equal(checked.projects.find((x) => x.id === p.id).markers[0].note, '主机已核对')
+    assert.equal(checked.projects.find((x) => x.id === otherId).markers[0].note, '仅第二个项目')
+    assert.deepEqual(
+      checked.allocations.filter((a) => a.projectId === otherId).map((a) => a.segmentId || ''),
+      ['', 'clip_2']
+    )
+    await until(
+      () => js("document.querySelector('.marker-list-button small')?.innerText === '2'"),
+      'two synced pins on one date'
+    )
+    signal('splitChecked')
+    await read('cleaned')
+    assert.equal((await api('getSnapshot')).projects.length, 1)
     await api('work', { kind: 'backup' })
     const saved = await api('work', { kind: 'backups' })
     assert(saved.backups.length > 0)
@@ -295,7 +325,47 @@ async function run(win) {
     await click('放弃修改')
     await until(() => js("!document.querySelector('.project-editor')"), 'discard')
     await assert.rejects(api('saveProject', { ...draft, id: p.id, expectedUpdatedAt: p.updatedAt }), /修改/)
+    const mark = {
+      kind: 'marker',
+      projectId: p.id,
+      date: '2026-12-10',
+      expectedVersion: null,
+      value: { note: '成员标记', color: '#ec456a' }
+    }
+    assert.equal((await api('getSnapshot')).meta.timelineTools, true)
+    await api('work', mark)
+    const previous = (await api('getSnapshot')).projects[0].markers[0]
     signal('checked')
+    await read('reviewed')
+    await assert.rejects(api('work', { ...mark, expectedVersion: previous.version }), /已变化/)
+    await assert.rejects(api('work', { kind: 'undo' }), /已被修改/)
+    const other = await api('saveProject', {
+      ...draft,
+      images: [],
+      name: '另一项',
+      plannedMinutes: 960,
+      endDate: '2026-12-11',
+      allocations: [...draft.allocations, { date: '2026-12-11', minutes: 480 }]
+    })
+    await api('work', { ...mark, projectId: other.id, value: { note: '仅第二个项目', color: '#f97316' } })
+    const forSplit = await api('getSnapshot')
+    const target = forSplit.projects.find((x) => x.id === other.id)
+    const pieces = forSplit.allocations.filter((a) => a.projectId === other.id)
+    await api('saveProject', {
+      ...target,
+      expectedUpdatedAt: target.updatedAt,
+      allocations: [pieces[0], { ...pieces[1], segmentId: 'clip_2' }]
+    })
+    signal('split', other.id)
+    await read('splitChecked')
+    await api('work', { kind: 'undo' })
+    assert(!(await api('getSnapshot')).allocations.some((a) => a.segmentId))
+    await api('work', { kind: 'redo' })
+    const redone = await api('getSnapshot')
+    assert(redone.allocations.some((a) => a.segmentId === 'clip_2'))
+    await api('deleteProject', other.id, redone.projects.find((x) => x.id === other.id).updatedAt)
+    assert.equal((await api('getSnapshot')).projects[0].markers[0].note, '主机已核对')
+    signal('cleaned')
     await read('restarted')
     await cmd('leave')
     assert.equal((await api('getSnapshot')).people.length, 0)
@@ -303,12 +373,28 @@ async function run(win) {
     const cached = await api('getSnapshot')
     assert(cached.meta.cachedAt)
     assert.equal(cached.projects[0].name, '主机已更新')
+    assert.equal(cached.projects[0].markers[0].note, '主机已核对')
+    await assert.rejects(api('work', mark), /离线/)
     await assert.rejects(api('saveProject', draft), /离线/)
     // Load the cache in the real UI. Inspecting a project should never enable edits.
     const shown = new Promise((resolve) => win.webContents.once('did-finish-load', resolve))
     win.webContents.reload()
     await shown
     await visible('离线')
+    await js("document.querySelector('.nav-tabs .nav-tab').click()")
+    await until(() => js("!!document.querySelector('.marker-list-button')"), 'cached pin list')
+    assert(await js("!document.querySelector('.clip-tool,.marker-btn[aria-pressed]')"))
+    await js("document.querySelector('.marker-list-button').click()")
+    await visible('主机已核对')
+    await js("document.querySelector('.marker-list .btn-icon').click()")
+    await until(
+      () =>
+        js(
+          "document.querySelector('.marker-field textarea')?.readOnly && !document.querySelector('[data-save-marker]')"
+        ),
+      'cached pins are read-only'
+    )
+    await js("document.querySelector('.marker-panel header button').click()")
     await js("document.querySelectorAll('.nav-tab')[3].click()")
     await until(() => js("!!document.querySelector('.project-open')"), 'cached project')
     await js("document.querySelector('.project-open').click()")

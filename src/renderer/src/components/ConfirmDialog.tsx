@@ -7,6 +7,7 @@ interface ConfirmDialogProps {
   cancelLabel?: string
   danger?: boolean
   busy?: boolean
+  confirmDisabled?: boolean
   onConfirm: () => void
   onCancel: () => void
 }
@@ -18,6 +19,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   cancelLabel = '取消',
   danger = false,
   busy = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel
 }) => {
@@ -85,7 +87,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <button
               type="button"
               className={`btn ${danger ? 'btn-danger-solid' : 'btn-primary'}`}
-              disabled={busy}
+              disabled={busy || confirmDisabled}
               onClick={onConfirm}
             >
               {busy ? '处理中...' : confirmLabel}

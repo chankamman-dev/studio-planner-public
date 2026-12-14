@@ -523,9 +523,6 @@ button.check-row:hover {
   gap: 10px;
   animation: stage-in 0.16s var(--glide);
 }
-#timeline-options .zoom-slider {
-  width: 155px;
-}
 .timeline-options-btn {
   anchor-name: --timeline-view;
 }

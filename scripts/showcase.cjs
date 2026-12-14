@@ -66,6 +66,10 @@ module.exports = async function ({ js, wait, run, shot, click, win, profile }) {
 
   win.setContentSize(1400, 810)
   await win.loadFile(path.resolve('out/renderer/index.html'))
+  if (process.env.STUDIO_TIMELINE_CHECK) {
+    await wait(850)
+    return require('./timeline-check.cjs')({ js, wait, run, shot, click, win, d, api })
+  }
   await shot('sample-timeline', 910)
   for (const [i, name] of ['gantt', 'board', 'projects'].entries()) {
     await run("document.querySelectorAll('.nav-tab')[" + (i + 1) + '].click()')

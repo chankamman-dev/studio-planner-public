@@ -1,4 +1,5 @@
-import { Check, Monitor, Moon, Sun, Eye, Sparkles } from 'lucide-react'
+import { previewWheel, wheelSoundOptions, type WheelSound } from '../utils/wheelSound'
+import { Check, Monitor, Moon, Sun, Eye, Sparkles, Volume2, VolumeX } from 'lucide-react'
 import {
   accentOptions,
   motionOptions,
@@ -89,6 +90,30 @@ export function Appearance() {
               }}
             >
               {motionOptions[motion]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="settings-line rule-row">
+        <div>
+          <strong>
+            {value.wheelSound === 'off' ? <VolumeX size={15} /> : <Volume2 size={15} />} 滚轮音效
+          </strong>
+          <small>点选「轻柔」或「清晰」试听时间轴滚轮。</small>
+        </div>
+        <div className="motion-options" role="group" aria-label="滚轮音效">
+          {(Object.keys(wheelSoundOptions) as WheelSound[]).map((level) => (
+            <button
+              key={level}
+              type="button"
+              data-wheel-sound={level}
+              aria-pressed={value.wheelSound === level}
+              onClick={() => {
+                setAppearance({ wheelSound: level })
+                previewWheel(level)
+              }}
+            >
+              {wheelSoundOptions[level]}
             </button>
           ))}
         </div>

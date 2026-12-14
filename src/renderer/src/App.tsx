@@ -1,3 +1,4 @@
+import { MarkerProvider } from './components/TimelineMarkers'
 import { useWorkspaceNavigation } from './utils/navigation'
 import { ProjectInteractions } from './components/ProjectInteractions'
 import type { EditorIntent } from './utils/projectActions'
@@ -54,7 +55,7 @@ interface ToastState {
   id: number
   message: string
   isError?: boolean
-  undoPayload?: SaveProjectPayload | null
+  undoable?: boolean
 }
 
 export const App: React.FC = () => {
@@ -68,7 +69,7 @@ export const App: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null)
   const nav = useWorkspaceNavigation(snapshot ? snapshot.meta.profile || 'local' : undefined)
   const { activeTab, change: setActiveTab } = nav
-  const [jump, setJump] = useState<{ date: string }>()
+  const [jump, setJump] = useState<{ date: string; markerProject?: string }>()
   const [filterPersonId, setFilterPersonId] = useState('')
   const [filterProjectId, setFilterProjectId] = useState('')
 
@@ -89,17 +90,14 @@ export const App: React.FC = () => {
   const toastCount = useRef(0)
   const navSlider = useSlidingIndicator(snapshot && !loadError ? activeTab : null)
 
-  const showToast = useCallback(
-    (message: string, isError = false, undoPayload?: SaveProjectPayload | null) => {
-      hold(false)
-      setToast({ id: ++toastCount.current, message, isError, undoPayload })
-    },
-    []
-  )
+  const showToast = useCallback((message: string, isError = false, undoable?: boolean) => {
+    hold(false)
+    setToast({ id: ++toastCount.current, message, isError, undoable })
+  }, [])
 
   useEffect(() => {
     if (!toast || holdToast) return
-    const timer = setTimeout(() => setToast(null), toast.undoPayload ? 5200 : 3200)
+    const timer = setTimeout(() => setToast(null), toast.undoable ? 5200 : 3200)
     return () => clearTimeout(timer)
   }, [toast, holdToast])
 
@@ -244,11 +242,7 @@ export const App: React.FC = () => {
       return
     }
     await refreshSnapshot()
-    showToast(
-      successMsg,
-      false,
-      undoPrevious && res.data ? { ...undoPrevious, expectedUpdatedAt: res.data.updatedAt } : null
-    )
+    showToast(successMsg, false, !!undoPrevious && !!res.data)
   }
 
   const handleUndo = async () => {
@@ -343,7 +337,7 @@ export const App: React.FC = () => {
     setFilterPersonId(personId)
     setFilterProjectId(projectId)
   }
-  function locate(projectId: string, personId: string, date?: string) {
+  function locate(projectId: string, personId: string, date?: string, marker = false) {
     if (!snapshot) return
     filterTimeline(projectId, personId)
     const entries = projectId
@@ -354,6 +348,7 @@ export const App: React.FC = () => {
       : []
     nav.mark(projectId)
     setJump({
+      markerProject: marker ? projectId : undefined,
       date: date || entries.find((d) => d >= snapshot.meta.today) || entries.at(-1) || snapshot.meta.today
     })
     setActiveTab('timeline')
@@ -584,103 +579,116 @@ export const App: React.FC = () => {
             </button>
           </div>
         )}
-        <main className="main-content">
-          <div
-            key={activeTab}
-            className="view-stage"
-            ref={nav.stage}
-            data-direction={nav.direction}
-            onScrollCapture={nav.remember}
-          >
-            {activeTab === 'timeline' && !snapshot.people.length && (
-              <Start
-                member={member}
-                local={mode === 'local'}
-                people={() => setPeopleModalOpen(true)}
-                team={() => {
-                  setJoinDirect(true)
-                  setTeamOpen(true)
-                }}
-                guide={() => companion('guide')}
-              />
-            )}
-            {activeTab === 'timeline' &&
-              snapshot.people.length > 0 &&
-              !snapshot.allocations.length &&
-              !snapshot.meta.cachedAt && (
-                <FirstTip
-                  key={snapshot.meta.profile || mode}
-                  empty={!snapshot.projects.length}
-                  create={() => openCreateProject()}
+        <MarkerProvider
+          projects={snapshot.projects}
+          enabled={!!snapshot.meta.timelineTools}
+          readOnly={!!snapshot.meta.cachedAt}
+          jump={(projectId, date) => locate(projectId, '', date, true)}
+          save={async (cmd) => {
+            const res = await window.studioApi.work(cmd)
+            await refreshSnapshot()
+            if (!res.ok) throw Error(res.error || '标记未保存')
+            showToast(cmd.date + (cmd.value ? ' · 已保存项目标记' : ' · 已删除项目标记'), false, true)
+          }}
+        >
+          <main className="main-content">
+            <div
+              key={activeTab}
+              className="view-stage"
+              ref={nav.stage}
+              data-direction={nav.direction}
+              onScrollCapture={nav.remember}
+            >
+              {activeTab === 'timeline' && !snapshot.people.length && (
+                <Start
+                  member={member}
+                  local={mode === 'local'}
+                  people={() => setPeopleModalOpen(true)}
+                  team={() => {
+                    setJoinDirect(true)
+                    setTeamOpen(true)
+                  }}
                   guide={() => companion('guide')}
                 />
               )}
-            {activeTab === 'timeline' && snapshot.people.length > 0 && (
-              <TimelineView
-                memory={nav.memory}
-                notify={showToast}
-                readOnly={!!snapshot.meta.cachedAt}
-                people={snapshot.people}
-                projects={snapshot.projects}
-                allocations={snapshot.allocations}
-                settings={snapshot.settings}
-                today={snapshot.meta.today}
-                filterPersonId={filterPersonId}
-                filterProjectId={filterProjectId}
-                jump={jump}
-                onJump={() => setJump(undefined)}
-                onFilterPersonChange={(id) => filterTimeline(filterProjectId, id)}
-                onFilterProjectChange={(id) => filterTimeline(id, filterPersonId)}
-                onClearFilters={() => filterTimeline('', '')}
-                onOpenProject={(proj) => openEditProject(proj)}
-                onQuickCreateRange={(personId, start, end) => openCreateProject(personId, start, end)}
-                onBatch={batch}
-                onDirectSaveProject={handleDirectSaveProject}
-              />
-            )}
-            {activeTab === 'gantt' && (
-              <ProjectGanttView
-                memory={nav.memory}
-                people={snapshot.people}
-                projects={snapshot.projects}
-                allocations={snapshot.allocations}
-                settings={snapshot.settings}
-                today={snapshot.meta.today}
-                onOpenProject={(proj) => openEditProject(proj)}
-              />
-            )}
-            {activeTab === 'kanban' && (
-              <KanbanBoardView
-                readOnly={!!snapshot.meta.cachedAt}
-                today={snapshot.meta.today}
-                people={snapshot.people}
-                projects={snapshot.projects}
-                allocations={snapshot.allocations}
-                onOpenProject={(proj) => openEditProject(proj)}
-                onChangeProjectStatus={(payload, undo, msg) => handleDirectSaveProject(payload, undo, msg)}
-              />
-            )}
-            {activeTab === 'projects' && (
-              <ProjectListView
-                readOnly={!!snapshot.meta.cachedAt}
-                people={snapshot.people}
-                projects={snapshot.projects}
-                allocations={snapshot.allocations}
-                onCreateProject={() => openCreateProject()}
-                onEditProject={(proj) => openEditProject(proj)}
-                onDeleteProject={(proj) => setPendingDeleteProject(proj)}
-              />
-            )}
-          </div>
-        </main>
-        <ProjectInteractions
-          key={'actions-' + activeTab}
-          data={snapshot}
-          open={openEditProject}
-          locate={locate}
-          create={(personId, date) => openCreateProject(personId, date, date)}
-          save={handleDirectSaveProject}
-        />
+              {activeTab === 'timeline' &&
+                snapshot.people.length > 0 &&
+                !snapshot.allocations.length &&
+                !snapshot.meta.cachedAt && (
+                  <FirstTip
+                    key={snapshot.meta.profile || mode}
+                    empty={!snapshot.projects.length}
+                    create={() => openCreateProject()}
+                    guide={() => companion('guide')}
+                  />
+                )}
+              {activeTab === 'timeline' && snapshot.people.length > 0 && (
+                <TimelineView
+                  memory={nav.memory}
+                  notify={showToast}
+                  readOnly={!!snapshot.meta.cachedAt}
+                  people={snapshot.people}
+                  projects={snapshot.projects}
+                  allocations={snapshot.allocations}
+                  settings={snapshot.settings}
+                  today={snapshot.meta.today}
+                  filterPersonId={filterPersonId}
+                  filterProjectId={filterProjectId}
+                  jump={jump}
+                  onJump={() => setJump(undefined)}
+                  onFilterPersonChange={(id) => filterTimeline(filterProjectId, id)}
+                  onFilterProjectChange={(id) => filterTimeline(id, filterPersonId)}
+                  onClearFilters={() => filterTimeline('', '')}
+                  onOpenProject={(proj) => openEditProject(proj)}
+                  onQuickCreateRange={(personId, start, end) => openCreateProject(personId, start, end)}
+                  onBatch={batch}
+                  onDirectSaveProject={handleDirectSaveProject}
+                />
+              )}
+              {activeTab === 'gantt' && (
+                <ProjectGanttView
+                  memory={nav.memory}
+                  people={snapshot.people}
+                  projects={snapshot.projects}
+                  allocations={snapshot.allocations}
+                  settings={snapshot.settings}
+                  today={snapshot.meta.today}
+                  onOpenProject={(proj) => openEditProject(proj)}
+                />
+              )}
+              {activeTab === 'kanban' && (
+                <KanbanBoardView
+                  readOnly={!!snapshot.meta.cachedAt}
+                  today={snapshot.meta.today}
+                  people={snapshot.people}
+                  projects={snapshot.projects}
+                  allocations={snapshot.allocations}
+                  onOpenProject={(proj) => openEditProject(proj)}
+                  onChangeProjectStatus={(payload, undo, msg) => handleDirectSaveProject(payload, undo, msg)}
+                />
+              )}
+              {activeTab === 'projects' && (
+                <ProjectListView
+                  readOnly={!!snapshot.meta.cachedAt}
+                  people={snapshot.people}
+                  projects={snapshot.projects}
+                  allocations={snapshot.allocations}
+                  onCreateProject={() => openCreateProject()}
+                  onEditProject={(proj) => openEditProject(proj)}
+                  onDeleteProject={(proj) => setPendingDeleteProject(proj)}
+                />
+              )}
+            </div>
+          </main>
+          <ProjectInteractions
+            key={'actions-' + activeTab}
+            data={snapshot}
+            open={openEditProject}
+            locate={locate}
+            create={(personId, date) => openCreateProject(personId, date, date)}
+            save={handleDirectSaveProject}
+          />
+        </MarkerProvider>
         {tool === 'guide' && (
           <Practice
             close={() => companion('')}
@@ -797,7 +805,7 @@ export const App: React.FC = () => {
         >
           <Pai size={28} mood={toast.isError ? 'quiet' : 'happy'} />
           <span>{toast.message}</span>
-          {toast.undoPayload && (
+          {toast.undoable && (
             <button type="button" className="toast-undo-btn" onClick={() => void handleUndo()}>
               <RotateCcw size={11} style={{ verticalAlign: -1, marginRight: 3 }} />
               撤销

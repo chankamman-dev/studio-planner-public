@@ -1,7 +1,13 @@
+import { useMarkers } from './TimelineMarkers'
+import { timelineDayAt, CutDialog, type CutRequest } from './TimelineTools'
+import { sameStage, previousClip, joinPrevious } from '@shared/segments'
 import { buildToggleBarTentativePayload, buildUpdateBarNotePayload } from '@shared/timeline'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import {
   ArrowRightLeft,
+  Bookmark,
+  Merge,
+  Scissors,
   CalendarDays,
   CalendarPlus,
   CircleDashed,
@@ -64,7 +70,17 @@ function anchorAt(element: Element, x: number, y: number): Anchor | undefined {
       x,
       y,
       projectId: project,
-      stage: stagePerson ? { personId: stagePerson, note: stageNote || '' } : undefined
+      date:
+        element.closest<HTMLElement>('[data-project-marker]')?.dataset.projectMarker ??
+        timelineDayAt(
+          stagePerson
+            ? source.closest('.tl-lanes-area')
+            : (element.closest('.pg-main-bar')?.closest('.tl-track') ?? null),
+          x
+        )?.date,
+      stage: stagePerson
+        ? { personId: stagePerson, note: stageNote || '', segmentId: source.dataset.segmentId }
+        : undefined
     }
   if (!rowPerson) return
   const lanes = source.querySelector<HTMLElement>('.tl-lanes-area')
@@ -105,9 +121,7 @@ function Preview({
   useLayoutEffect(() => position(box, anchor, true))
   const node = getPoolReviewBadge(p, data.meta.today)
   const all = data.allocations.filter((a) => a.projectId === p.id)
-  const rows = anchor.stage
-    ? all.filter((a) => a.personId === anchor.stage?.personId && (a.note || '').trim() === anchor.stage.note)
-    : all
+  const rows = anchor.stage ? all.filter((a) => sameStage(a, anchor.stage!)) : all
   const dates = rows.map((r) => r.date).sort()
   const sum = all.reduce((v, r) => v + r.minutes, 0)
   const person = data.people.find((t) => t.id === (anchor.stage?.personId || p.ownerId))
@@ -179,6 +193,7 @@ function StageNoteDialog({
       project: original.project,
       personId: stage.personId,
       oldNote: stage.note,
+      segmentId: stage.segmentId,
       newNote: value,
       allAllocations: original.allocations
     })
@@ -241,6 +256,8 @@ function StageNoteDialog({
 }
 
 export function ProjectInteractions({ data, open, create, locate, save }: Props) {
+  const { enabled: toolsEnabled, open: openMarker } = useMarkers()
+  const [split, chooseCut] = useState<CutRequest | null>(null)
   const [tip, setTip] = useState<Anchor | null>(null)
   const [menu, setMenu] = useState<Anchor | null>(null)
   const [note, setNote] = useState<{ projectId: string; stage: StageId } | null>(null)
@@ -287,7 +304,7 @@ export function ProjectInteractions({ data, open, create, locate, save }: Props)
       if (
         !el ||
         e.target.closest(
-          'input,select,textarea,.tl-resize-handle,.tl-bar-actions,.project-actions,.list-thumb,[title]'
+          'input,select,textarea,.project-date-pin,.is-editing-track,.tl-resize-handle,.tl-bar-actions,.project-actions,.list-thumb,[title]'
         )
       ) {
         if (current) hide()
@@ -423,14 +440,8 @@ export function ProjectInteractions({ data, open, create, locate, save }: Props)
   }
   const stage = menu?.stage
   const stageRows =
-    stage && project
-      ? data.allocations.filter(
-          (a) =>
-            a.projectId === project.id &&
-            a.personId === stage.personId &&
-            (a.note || '').trim() === stage.note
-        )
-      : []
+    stage && project ? data.allocations.filter((a) => a.projectId === project.id && sameStage(a, stage)) : []
+  const clip = toolsEnabled && project && stage && !readOnly ? draftFor(project, data.allocations) : null
   const tentative = stageRows.length > 0 && stageRows.every((a) => a.tentative)
   const append = () => {
     if (!stage || !stageRows.length) return
@@ -453,6 +464,7 @@ export function ProjectInteractions({ data, open, create, locate, save }: Props)
       project,
       personId: stage.personId,
       segmentNote: stage.note,
+      segmentId: stage.segmentId,
       tentative: !tentative,
       allAllocations: data.allocations
     })
@@ -523,6 +535,53 @@ export function ProjectInteractions({ data, open, create, locate, save }: Props)
                   <ClipboardList />
                   查看项目详情
                 </button>
+                {toolsEnabled && !readOnly && (menu.date || stage) && (
+                  <>
+                    {menu.date && (
+                      <button
+                        role="menuitem"
+                        data-action="mark"
+                        onClick={() => {
+                          close()
+                          openMarker(menu.source, project.id, menu.date, menu.x)
+                        }}
+                      >
+                        <Bookmark />
+                        {project.markers?.some((m) => m.date === menu.date) ? '编辑标记' : '添加标记'}
+                        <small className="right">{formatShortMonthDay(menu.date)}</small>
+                      </button>
+                    )}
+                    {stage && (
+                      <button
+                        role="menuitem"
+                        disabled={stageRows.length < 2}
+                        title={stageRows.length < 2 ? '仅一天，无法切开' : '选择日期，将排期切成两段'}
+                        data-action="cut"
+                        onClick={() => {
+                          close()
+                          chooseCut({ project, stage, date: menu.date })
+                        }}
+                      >
+                        <Scissors />
+                        切开排期
+                      </button>
+                    )}
+                    {stage && clip && previousClip(clip, stage) && (
+                      <button
+                        role="menuitem"
+                        data-action="join"
+                        onClick={() => {
+                          close()
+                          void save(joinPrevious(clip, stage), clip, '已与上一段合并')
+                        }}
+                      >
+                        <Merge />
+                        与上一段合并
+                      </button>
+                    )}
+                    <hr />
+                  </>
+                )}
                 {!readOnly && (
                   <button
                     role="menuitem"
@@ -666,6 +725,15 @@ export function ProjectInteractions({ data, open, create, locate, save }: Props)
             </>
           )}
         </div>
+      )}
+      {split && !readOnly && toolsEnabled && (
+        <CutDialog
+          request={split}
+          project={data.projects.find((p) => p.id === split.project.id)}
+          allocations={data.allocations}
+          close={() => chooseCut(null)}
+          save={save}
+        />
       )}
       {note && noteProject && !readOnly && (
         <StageNoteDialog
