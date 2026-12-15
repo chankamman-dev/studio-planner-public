@@ -1,0 +1,80 @@
+name: Publish Studio Planner 0.8.0 Beta 2
+on:
+  push:
+    branches: [codex/lan-collaboration]
+    paths: [.github/workflows/release-0.8.0-beta.2.yml]
+permissions:
+  contents: read
+concurrency:
+  group: release-0.8.0-beta.2
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b45008169f8bb67a69914d3b66aaf9dc7a0dd229
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:beta
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - run: npm run test:packaged
+      - name: Verify release files
+        shell: pwsh
+        run: |
+          $dir = 'release/studio-0.8.0-beta.2'
+          $exe = Join-Path $dir 'Studio-Planner-Setup-0.8.0-beta.2-x64.exe'
+          if (!(Test-Path $exe) -or !(Test-Path "$exe.blockmap")) { throw 'Missing installer or blockmap' }
+          if (!(Test-Path (Join-Path $dir 'beta.yml')) -and !(Test-Path (Join-Path $dir 'latest.yml'))) { throw 'Missing updater manifest' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-planner-win-x64
+          path: |
+            release/studio-0.8.0-beta.2/*.exe
+            release/studio-0.8.0-beta.2/*.exe.blockmap
+            release/studio-0.8.0-beta.2/beta.yml
+            release/studio-0.8.0-beta.2/latest.yml
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: studio-planner-win-x64
+          path: dist
+      - name: Create and publish prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v0.8.0-beta.2
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release already exists; refusing to overwrite"; exit 1; fi
+          cat > notes.md <<'EOF'
+          ## Studio Planner 0.8.0 Beta 2 · Windows x64
+          本版本为协作测试版，正式版仍为 v0.6.0。
+          
+          - 局域网多人协作、在线状态、编辑冲突提示与离线查看。
+          - 人员时间轴项目日期标记及分段剪切，支持多选、批量改派、撤销重做。
+          - 逐款送审、版本对比、Excel 导入导出与排期图 PNG/PDF 导出。
+          - 小拍助手排期体检、可选模型问答及默认关闭的只读 MCP。
+          
+          **升级注意：** 请先退出软件，备份整个 `%APPDATA%\Studio Planner` 文件夹；主机与成员需统一升级。不要使用旧版打开已升级的工作区。Windows 安装包未进行 Authenticode 签名。
+          
+          [详细使用说明](https://github.com/chankamman-dev/studio-planner-public/blob/b45008169f8bb67a69914d3b66aaf9dc7a0dd229/LAN.md)
+          EOF
+          gh release create "$tag" dist/* --target b45008169f8bb67a69914d3b66aaf9dc7a0dd229 --title 'Studio Planner v0.8.0 Beta 2' --notes-file notes.md --draft --prerelease --latest=false
+          gh release edit "$tag" --draft=false --prerelease --latest=false
